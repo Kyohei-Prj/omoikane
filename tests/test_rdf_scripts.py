@@ -1,0 +1,123 @@
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+
+VALID_TTL = """@prefix ex:   <https://example.org/ontology/> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+
+ex:Applicant a owl:Class .
+"""
+
+BROKEN_TTL = ("@prefix ex: <https://example.org/ontology/> .\n"
+              "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n"
+              "ex:Applicant a owl:Class )\n")
+
+CQS = [{"cq_id": "CQ-001"}, {"cq_id": "CQ-002"}]
+
+QUERY_1 = {"query_id": "SQ-001", "cq_id": "CQ-001", "file": "sparql/CQ-001.rq",
+           "expected_result_type": "bindings", "expected_columns": ["applicant"]}
+QUERY_2 = {"query_id": "SQ-002", "cq_id": "CQ-002", "file": "sparql/CQ-002.rq",
+           "expected_result_type": "boolean", "expected_columns": []}
+
+SPARQL_1 = "PREFIX ex: <https://example.org/ontology/>\nSELECT ?applicant WHERE { ?applicant a ex:Applicant }\n"
+SPARQL_2 = "PREFIX ex: <https://example.org/ontology/>\nASK WHERE { ex:Applicant a owl:Class }\n"
+BROKEN_SPARQL = "SELECT ?x WHERE { ?x\n"
+
+RQ_FILES = {"CQ-001.rq": SPARQL_1, "CQ-002.rq": SPARQL_2}
+
+
+def _write(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = data if isinstance(data, str) else json.dumps(data, ensure_ascii=False)
+    path.write_text(text, encoding="utf-8")
+
+
+def run_parse(ttl_path) -> subprocess.CompletedProcess:
+    command = [sys.executable, "scripts/rdf/parse_turtle.py", str(ttl_path)]
+    return subprocess.run(command, cwd=REPO_ROOT, capture_output=True, text=True)
+
+
+def run_check(run_dir) -> subprocess.CompletedProcess:
+    command = [sys.executable, "scripts/rdf/check_sparql.py", str(run_dir)]
+    return subprocess.run(command, cwd=REPO_ROOT, capture_output=True, text=True)
+
+
+def make_run(tmp_path, queries, cqs=CQS, rq_files=RQ_FILES):
+    _write(tmp_path / "cqs" / "cqs.json", cqs)
+    _write(tmp_path / "sparql" / "queries.json", queries)
+    for name, text in rq_files.items():
+        _write(tmp_path / "sparql" / name, text)
+    return tmp_path
+
+
+def query_without(key: str) -> dict:
+    query = dict(QUERY_1)
+    del query[key]
+    return query
+
+
+def test_valid_turtle_exits_0(tmp_path):
+    ttl = tmp_path / "ontology.ttl"
+    ttl.write_text(VALID_TTL, encoding="utf-8")
+    result = run_parse(ttl)
+    assert result.returncode == 0 and result.stdout.startswith("OK triples=")
+
+
+def test_broken_turtle_exits_1(tmp_path):
+    ttl = tmp_path / "broken.ttl"
+    ttl.write_text(BROKEN_TTL, encoding="utf-8")
+    result = run_parse(ttl)
+    assert result.returncode == 1 and "FAILED" in result.stdout
+
+
+def test_missing_turtle_file_exits_1(tmp_path):
+    result = run_parse(tmp_path / "absent.ttl")
+    assert result.returncode == 1 and "FAILED" in result.stdout
+
+
+def test_parse_turtle_wrong_argc_exits_2():
+    command = [sys.executable, "scripts/rdf/parse_turtle.py"]
+    result = subprocess.run(command, cwd=REPO_ROOT, capture_output=True, text=True)
+    assert result.returncode == 2 and "usage" in result.stderr
+
+
+def test_coverage_ok_exits_0(tmp_path):
+    result = run_check(make_run(tmp_path, [QUERY_1, QUERY_2]))
+    assert (result.returncode, result.stdout.strip()) == (0, "OK")
+
+
+def test_uncovered_cq_exits_1(tmp_path):
+    result = run_check(make_run(tmp_path, [QUERY_1]))
+    assert result.returncode == 1 and "FAILED" in result.stdout
+    assert "CQ-002" in result.stderr
+
+
+def test_orphan_cq_id_exits_1(tmp_path):
+    orphan = {**QUERY_1, "cq_id": "CQ-999"}
+    result = run_check(make_run(tmp_path, [orphan, QUERY_2]))
+    assert result.returncode == 1 and "CQ-999" in result.stderr
+
+
+def test_bad_sparql_syntax_exits_1(tmp_path):
+    rq_files = {**RQ_FILES, "CQ-001.rq": BROKEN_SPARQL}
+    result = run_check(make_run(tmp_path, [QUERY_1, QUERY_2], rq_files=rq_files))
+    assert result.returncode == 1 and "SQ-001" in result.stderr
+
+
+def test_missing_required_key_exits_1(tmp_path):
+    result = run_check(make_run(tmp_path, [query_without("expected_columns"), QUERY_2]))
+    assert result.returncode == 1 and "expected_columns" in result.stderr
+
+
+def test_duplicate_query_id_exits_1(tmp_path):
+    result = run_check(make_run(tmp_path, [QUERY_1, {**QUERY_2, "query_id": "SQ-001"}]))
+    assert result.returncode == 1 and "duplicate" in result.stderr
+
+
+def test_check_sparql_wrong_argc_exits_2():
+    command = [sys.executable, "scripts/rdf/check_sparql.py"]
+    result = subprocess.run(command, cwd=REPO_ROOT, capture_output=True, text=True)
+    assert result.returncode == 2 and "usage" in result.stderr
