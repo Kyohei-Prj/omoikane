@@ -1,0 +1,28 @@
+@prefix sh:   <http://www.w3.org/ns/shacl#> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix ex:   <https://example.org/onto#> .
+
+# 注釈の Well-formedness のみ enforced。業務意味の制約は Fidelity Audit（S-005）の担当。
+
+ex:AxiomAnnotationShape a sh:NodeShape ;
+    sh:targetClass owl:Axiom ;
+    sh:property [
+        sh:path ex:axiomId ;
+        sh:minCount 1 ;
+    ] ;
+    sh:property [
+        sh:path owl:annotatedSource ;
+        sh:minCount 1 ;
+    ] ;
+    sh:property [
+        sh:path owl:annotatedProperty ;
+        sh:minCount 1 ;
+    ] .
+
+ex:AxiomIdOwnerShape a sh:NodeShape ;
+    sh:targetSubjectsOf ex:axiomId ;
+    sh:property [
+        sh:path rdf:type ;
+        sh:hasValue owl:Axiom ;
+    ] .
