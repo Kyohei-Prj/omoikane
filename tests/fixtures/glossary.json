@@ -1,0 +1,19 @@
+[
+  {
+    "term": "申請者",
+    "definition": "申請を提出する役割。",
+    "synonyms": [
+      "applicant"
+    ],
+    "related_rules": [
+      "BR-001"
+    ]
+  },
+  {
+    "term": "承認者",
+    "definition": "申請を承認または却下する役割。",
+    "related_rules": [
+      "BR-002"
+    ]
+  }
+]

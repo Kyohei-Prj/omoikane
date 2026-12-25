@@ -1,0 +1,9 @@
+{
+  "passed": true,
+  "findings": [
+    {
+      "kind": "over_generalization",
+      "detail": "BR-004 の例外条件がオントロジー上で表現されていることを確認した。"
+    }
+  ]
+}

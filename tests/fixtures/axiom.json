@@ -1,0 +1,25 @@
+{
+  "axiom_id": "AX-0001",
+  "axiom_type": "Declaration",
+  "subject": "ex:Applicant",
+  "predicate": "rdf:type",
+  "object": "owl:Class",
+  "derived_from": [
+    "BR-001"
+  ],
+  "evidence": [
+    {
+      "evidence_id": "EV-001",
+      "kind": "BUSINESS_EVIDENCE",
+      "citation": "申請者は申請を提出できる。",
+      "position": {
+        "paragraph": 1,
+        "sentence": 1
+      }
+    }
+  ],
+  "generation": {
+    "agent": "ontology-engineer",
+    "run_id": "RUN-20261225-001"
+  }
+}

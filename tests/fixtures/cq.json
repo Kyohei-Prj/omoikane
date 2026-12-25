@@ -1,0 +1,14 @@
+{
+  "cq_id": "CQ-001",
+  "question": "承認済みの申請は何か？",
+  "related_rules": [
+    "BR-001"
+  ],
+  "expected_answer_type": "entity_list",
+  "required_concepts": [
+    "Applicant",
+    "Approver",
+    "Application"
+  ],
+  "expected_behavior": "承認済み申請を取得する"
+}

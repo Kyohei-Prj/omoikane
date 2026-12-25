@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["cq_id", "question", "related_rules", "expected_answer_type", "required_concepts", "expected_behavior"],
+  "properties": {
+    "cq_id": { "type": "string" },
+    "question": { "type": "string" },
+    "related_rules": { "type": "array", "minItems": 1 },
+    "expected_answer_type": { "type": "string" },
+    "required_concepts": { "type": "array" },
+    "expected_behavior": { "type": "string" }
+  }
+}

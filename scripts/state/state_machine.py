@@ -1,0 +1,121 @@
+from enum import StrEnum
+from pathlib import Path
+
+from .manifest import save_manifest
+
+
+class PipelineState(StrEnum):
+    INGESTING = "INGESTING"
+    EXTRACTING_RULES = "EXTRACTING_RULES"
+    AWAITING_APPROVAL = "AWAITING_APPROVAL"
+    GENERATING_CQ = "GENERATING_CQ"
+    DEFINING_TERMS = "DEFINING_TERMS"
+    DESIGNING_ONTOLOGY = "DESIGNING_ONTOLOGY"
+    GENERATING_SPARQL = "GENERATING_SPARQL"
+    VALIDATING = "VALIDATING"
+    REPAIRING = "REPAIRING"
+    AUDITING_FIDELITY = "AUDITING_FIDELITY"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    NEEDS_REVIEW = "NEEDS_REVIEW"
+
+
+class InvalidTransitionError(Exception):
+    pass
+
+
+class GateBlockedError(InvalidTransitionError):
+    pass
+
+
+TERMINAL_STATES = frozenset(
+    {PipelineState.COMPLETED, PipelineState.FAILED, PipelineState.NEEDS_REVIEW}
+)
+
+_NEXT_STAGE = {
+    PipelineState.INGESTING: PipelineState.EXTRACTING_RULES,
+    PipelineState.EXTRACTING_RULES: PipelineState.AWAITING_APPROVAL,
+    PipelineState.GENERATING_CQ: PipelineState.DEFINING_TERMS,
+    PipelineState.DEFINING_TERMS: PipelineState.DESIGNING_ONTOLOGY,
+    PipelineState.DESIGNING_ONTOLOGY: PipelineState.GENERATING_SPARQL,
+    PipelineState.GENERATING_SPARQL: PipelineState.VALIDATING,
+    PipelineState.VALIDATING: PipelineState.AUDITING_FIDELITY,
+    PipelineState.AUDITING_FIDELITY: PipelineState.COMPLETED,
+}
+
+
+def _next_stage_or_raise(state: PipelineState) -> PipelineState:
+    target = _NEXT_STAGE.get(state)
+    if target is None:
+        raise InvalidTransitionError(f"no stage_complete transition from {state}")
+    return target
+
+
+class RunMachine:
+    def __init__(self, manifest: dict) -> None:
+        self.manifest = manifest
+
+    def approve(self) -> None:
+        self._require_state(PipelineState.AWAITING_APPROVAL)
+        self._set_state(PipelineState.GENERATING_CQ)
+
+    def stage_complete(self) -> None:
+        self._guard_progress()
+        self._set_state(_next_stage_or_raise(self._state()))
+
+    def validation_failed(self) -> None:
+        self._guard_progress()
+        self._require_state(PipelineState.VALIDATING)
+        self._route_validation_failure()
+
+    def repair_complete(self) -> None:
+        self._guard_progress()
+        self._require_state(PipelineState.REPAIRING)
+        self._increment_attempts()
+        self._set_state(PipelineState.VALIDATING)
+
+    def audit_failed(self) -> None:
+        self._guard_progress()
+        self._require_state(PipelineState.AUDITING_FIDELITY)
+        self._set_state(PipelineState.NEEDS_REVIEW)
+
+    def fail_unrecoverable(self) -> None:
+        self._reject_if_terminal()
+        self._set_state(PipelineState.FAILED)
+
+    def save(self, path: Path) -> None:
+        save_manifest(path, self.manifest)
+
+    def _state(self) -> PipelineState:
+        return PipelineState(self.manifest["status"])
+
+    def _set_state(self, state: PipelineState) -> None:
+        self.manifest["status"] = str(state)
+
+    def _reject_if_terminal(self) -> None:
+        if self._state() in TERMINAL_STATES:
+            raise InvalidTransitionError(f"{self._state()} is terminal")
+
+    def _guard_progress(self) -> None:
+        self._reject_if_terminal()
+        if self._state() is PipelineState.AWAITING_APPROVAL:
+            raise GateBlockedError(f"{self._state()} requires approve()")
+
+    def _require_state(self, expected: PipelineState) -> None:
+        if self._state() is not expected:
+            raise InvalidTransitionError(f"{self._state()} cannot handle this event; expected {expected}")
+
+    def _route_validation_failure(self) -> None:
+        if self._attempts() >= self._max_attempts():
+            self._set_state(PipelineState.NEEDS_REVIEW)
+            return
+        self._set_state(PipelineState.REPAIRING)
+
+    def _increment_attempts(self) -> None:
+        self.manifest["retry"]["attempts"] += 1
+
+    def _attempts(self) -> int:
+        return self.manifest["retry"]["attempts"]
+
+    def _max_attempts(self) -> int:
+        return self.manifest["retry"]["max_attempts"]

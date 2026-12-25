@@ -1,0 +1,148 @@
+import pytest
+
+from state.manifest import load_manifest, new_manifest
+from state.state_machine import (
+    GateBlockedError,
+    InvalidTransitionError,
+    PipelineState,
+    RunMachine,
+)
+
+EXPECTED_STATES = {
+    "INGESTING",
+    "EXTRACTING_RULES",
+    "AWAITING_APPROVAL",
+    "GENERATING_CQ",
+    "DEFINING_TERMS",
+    "DESIGNING_ONTOLOGY",
+    "GENERATING_SPARQL",
+    "VALIDATING",
+    "REPAIRING",
+    "AUDITING_FIDELITY",
+    "COMPLETED",
+    "FAILED",
+    "NEEDS_REVIEW",
+}
+
+
+def new_machine():
+    return RunMachine(new_manifest("RUN-TEST"))
+
+
+def run_until_approval(machine):
+    while machine.manifest["status"] != "AWAITING_APPROVAL":
+        machine.stage_complete()
+
+
+def approve_rules(machine):
+    run_until_approval(machine)
+    machine.approve()
+
+
+def machine_at_gate():
+    machine = new_machine()
+    run_until_approval(machine)
+    return machine
+
+
+def reach_validating(machine):
+    approve_rules(machine)
+    while machine.manifest["status"] != "VALIDATING":
+        machine.stage_complete()
+
+
+def run_to_completion(machine):
+    while machine.manifest["status"] != "COMPLETED":
+        machine.stage_complete()
+
+
+def perform_repairs(machine, count):
+    for _ in range(count):
+        machine.validation_failed()
+        machine.repair_complete()
+
+
+def exhaust_repairs_then_fail(machine):
+    perform_repairs(machine, 5)
+    machine.validation_failed()
+
+
+def fail_fidelity_audit(machine):
+    machine.stage_complete()
+    machine.audit_failed()
+
+
+def assert_rejected(machine, event):
+    with pytest.raises(InvalidTransitionError):
+        event()
+
+
+def round_trip(machine, tmp_path):
+    machine.save(tmp_path / "manifest.json")
+    return load_manifest(tmp_path / "manifest.json")
+
+
+def test_all_thirteen_states_defined():
+    assert set(PipelineState.__members__) == EXPECTED_STATES
+
+
+def test_happy_path_reaches_completed():
+    machine = new_machine()
+    approve_rules(machine)
+    run_to_completion(machine)
+    assert machine.manifest["status"] == "COMPLETED"
+
+
+def test_gate_blocks_unapproved_advance():
+    machine = machine_at_gate()
+    with pytest.raises(GateBlockedError):
+        machine.stage_complete()
+    assert machine.manifest["status"] == "AWAITING_APPROVAL"
+
+
+def test_first_validation_failure_does_not_consume_repair():
+    machine = new_machine()
+    reach_validating(machine)
+    machine.validation_failed()
+    assert (machine.manifest["status"], machine.manifest["retry"]["attempts"]) == ("REPAIRING", 0)
+
+
+def test_five_repairs_then_sixth_failure_needs_review():
+    machine = new_machine()
+    reach_validating(machine)
+    exhaust_repairs_then_fail(machine)
+    assert (machine.manifest["status"], machine.manifest["retry"]["attempts"]) == ("NEEDS_REVIEW", 5)
+
+
+def test_audit_failure_needs_review():
+    machine = new_machine()
+    reach_validating(machine)
+    fail_fidelity_audit(machine)
+    assert machine.manifest["status"] == "NEEDS_REVIEW"
+
+
+def test_unrecoverable_failure_marks_failed():
+    machine = new_machine()
+    machine.fail_unrecoverable()
+    assert machine.manifest["status"] == "FAILED"
+
+
+@pytest.mark.parametrize("status", ["COMPLETED", "FAILED", "NEEDS_REVIEW"])
+def test_terminal_states_reject_transitions(status):
+    machine = new_machine()
+    machine.manifest["status"] = status
+    for event in (machine.approve, machine.stage_complete, machine.audit_failed):
+        assert_rejected(machine, event)
+
+
+def test_illegal_transition_raises():
+    machine = new_machine()
+    assert_rejected(machine, machine.approve)
+    assert_rejected(machine, machine.repair_complete)
+
+
+def test_manifest_round_trip(tmp_path):
+    machine = new_machine()
+    reach_validating(machine)
+    perform_repairs(machine, 1)
+    assert round_trip(machine, tmp_path) == machine.manifest

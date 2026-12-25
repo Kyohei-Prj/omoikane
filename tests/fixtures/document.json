@@ -1,0 +1,9 @@
+{
+  "document_id": "DOC-20261225-001",
+  "normalized_text": "申請管理業務ルール（サンプル）\n\nRL-001 申請者は申請を提出できる。\nRL-002 承認者は申請を承認できる。\nRL-003 承認者は申請を却下できる。\nRL-004 承認済み申請のみ確定できる。\nRL-005 却下された申請は確定できない。",
+  "source_metadata": {
+    "format": "text",
+    "language": "ja",
+    "source_path": "tests/fixtures/sample_business_rules.txt"
+  }
+}

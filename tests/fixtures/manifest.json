@@ -1,0 +1,21 @@
+{
+  "run_id": "RUN-20261225-001",
+  "pipeline_version": "0.1.0",
+  "status": "VALIDATING",
+  "current_stage": "shacl_validation",
+  "approval": {
+    "status": "approved",
+    "approved_at": "2026-12-25T10:00:00Z"
+  },
+  "retry": {
+    "max_attempts": 5,
+    "attempts": 2
+  },
+  "artifacts": {
+    "rules": "rules/rules.json",
+    "cqs": "cqs/cqs.json",
+    "glossary": "terminology/glossary.json",
+    "ontology": "ontology/ontology.ttl"
+  },
+  "last_error": null
+}

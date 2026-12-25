@@ -1,1 +1,7 @@
 /.serena/
+.aidd/WORK.md
+.aidd/archive/
+workspace/runs/
+.venv/
+__pycache__/
+.pytest_cache/

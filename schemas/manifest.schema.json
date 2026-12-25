@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["run_id", "pipeline_version", "status", "current_stage", "approval", "retry", "artifacts", "last_error"],
+  "properties": {
+    "run_id": { "type": "string" },
+    "pipeline_version": { "type": "string" },
+    "status": {
+      "enum": [
+        "INGESTING",
+        "EXTRACTING_RULES",
+        "AWAITING_APPROVAL",
+        "GENERATING_CQ",
+        "DEFINING_TERMS",
+        "DESIGNING_ONTOLOGY",
+        "GENERATING_SPARQL",
+        "VALIDATING",
+        "REPAIRING",
+        "AUDITING_FIDELITY",
+        "COMPLETED",
+        "FAILED",
+        "NEEDS_REVIEW"
+      ]
+    },
+    "current_stage": { "type": "string" },
+    "approval": {
+      "type": "object",
+      "required": ["status"],
+      "properties": {
+        "status": { "type": "string" },
+        "approved_at": { "type": "string" }
+      }
+    },
+    "retry": {
+      "type": "object",
+      "required": ["max_attempts", "attempts"],
+      "properties": {
+        "max_attempts": { "type": "integer" },
+        "attempts": { "type": "integer" }
+      }
+    },
+    "artifacts": { "type": "object" },
+    "last_error": { "type": ["string", "null"] }
+  }
+}

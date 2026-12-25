@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["iteration", "passed", "violations", "proposed_fixes"],
+  "properties": {
+    "iteration": { "type": "integer", "minimum": 0 },
+    "passed": { "type": "boolean" },
+    "violations": { "type": "array" },
+    "proposed_fixes": { "type": "array" }
+  }
+}

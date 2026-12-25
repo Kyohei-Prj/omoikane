@@ -1,0 +1,15 @@
+{
+  "rule_id": "BR-001",
+  "statement": "承認後に申請を確定できる",
+  "subject": "申請者",
+  "action": "申請を確定する",
+  "conditions": [
+    "承認者による承認済み"
+  ],
+  "exceptions": [],
+  "evidence_ids": [
+    "EV-001"
+  ],
+  "confidence": 0.95,
+  "ambiguities": []
+}
