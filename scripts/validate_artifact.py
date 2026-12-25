@@ -15,11 +15,18 @@ def _items_of(instance: object) -> list:
     return instance if isinstance(instance, list) else [instance]
 
 
+def _units_of(schema: dict, instance: object) -> list:
+    # Array schemas validate the whole instance; item schemas validate per element.
+    if schema.get("type") == "array":
+        return [instance]
+    return _items_of(instance)
+
+
 def collect_errors(instance: object, schema: dict) -> list[str]:
     validator = jsonschema.Draft202012Validator(schema)
     return [
         f"[{index}] {error.message}"
-        for index, item in enumerate(_items_of(instance))
+        for index, item in enumerate(_units_of(schema, instance))
         for error in validator.iter_errors(item)
     ]
 
