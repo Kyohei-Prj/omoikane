@@ -4,8 +4,10 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "jsonschema",
+    "pypdf>=7.4.2",
     "pyshacl>=0.29",
     "pytest",
+    "python-docx>=1.2.0",
     "rdflib>=7.1.1",
 ]
 
