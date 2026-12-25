@@ -121,6 +121,12 @@ def test_audit_failure_needs_review():
     assert machine.manifest["status"] == "NEEDS_REVIEW"
 
 
+def test_fail_unrecoverable_from_gate_is_abort_not_progress():
+    machine = machine_at_gate()
+    machine.fail_unrecoverable()
+    assert machine.manifest["status"] == "FAILED"
+
+
 def test_unrecoverable_failure_marks_failed():
     machine = new_machine()
     machine.fail_unrecoverable()
