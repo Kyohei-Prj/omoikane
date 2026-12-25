@@ -24,7 +24,7 @@ skills: document-ingestion, business-rule-extraction
 
 ## 出力契約
 
-正しく1つのJSONオブジェクト `{"rules": [...]}` のみを返答し、其余は一切書かない。
+正しく1つのJSONオブジェクト `{"rules": [...]}` のみを返答し、他は一切書かない。
 各itemは `schemas/rule.schema.json` に適合させること：
 
 - `rule_id` は `BR-NNN` 形式（例: `BR-001`）

@@ -330,7 +330,7 @@ ex:AX0001 a owl:Axiom ;
 
 `AWAITING_APPROVAL` だけは、ユーザーから承認または修正指示が届くまで次に進まない。pi-subagentsの `contact_supervisor`（子→親の質問・判断要求）が、このHuman Gateの実現手段となる。
 
-状態遷移は13状態で機械的に管理する（`scripts/state/`）。振る舞いは次のとおり。`AWAITING_APPROVAL` には `approve` イベントのみ進行を許可し、その他のイベントは `GateBlockedError` で拒否して状態を変えない。修正回数の attempts は0始まりとし、修正のたびに1増やす。attempts が5に達した後の検証失敗（6回目の失敗）では `REPAIRING` ではなく `NEEDS_REVIEW` に入る。監査失敗は自動修正ループを経由せず `NEEDS_REVIEW` に入る（監査所見を添える）。`FAILED` に入る経路は回復不能な失敗の明示的な報告のみであり、終端状態（`COMPLETED`・`FAILED`・`NEEDS_REVIEW`）からはいかなる遷移も許可しない。
+状態遷移は13状態で機械的に管理する（`scripts/state/`）。振る舞いは次のとおり。`AWAITING_APPROVAL` には `approve` イベントのみ進行を許可し、**進行イベント（`stage_complete` 等の工程進行）は** `GateBlockedError` で拒否して状態を変えない。修正回数の attempts は0始まりとし、修正のたびに1増やす。attempts が5に達した後の検証失敗（6回目の失敗）では `REPAIRING` ではなく `NEEDS_REVIEW` に入る。監査失敗は自動修正ループを経由せず `NEEDS_REVIEW` に入る（監査所見を添える）。`FAILED` に入る経路は回復不能な失敗の明示的な報告のみであり、終端状態（`COMPLETED`・`FAILED`・`NEEDS_REVIEW`）からはいかなる遷移も許可しない。
 
 ### 5.2 実行状態ファイル
 
@@ -705,3 +705,7 @@ Ontology Engineerが生成した公理を、同じコンテキストのまま自
 3. **Q3: OCR（Tesseract）は本イニシアチブの非ゴール** — 将来の拡張として位置づける（§8）。
 4. **依存関係は段階的に追加する** — S-001 では `jsonschema` と `pytest` のみを導入する。RDFLib・pySHACL・pypdf・python-docx 等は対応するスライスで追加する。
 5. **本改訂（S-001）の内容** — §5.1に `NEEDS_REVIEW` 行と状態遷移の振る舞い、§5.3の修正上限の厳密化（上限5回は検証修正ループへの適用・監査失敗の扱い）、§8のPDF・OCR方針、§3の基盤構成の補足（`scripts/state/`・`tests/test_state_machine.py`・`schemas/manifest.schema.json`・公理根拠のオブジェクト形式・`.gitignore` 追加項目）。
+
+### 2026-12-25（S-003a：ゲート文言の明確化）
+
+§5.1の承認ゲート記述を「`approve` のみ進行を許可し、進行イベント（`stage_complete` 等の工程進行）は `GateBlockedError` で拒否して状態を変えない」に明確化した。`fail_unrecoverable()` は承認ゲートからも正当な遷移であるため、「その他のイベント」の文言は不正確だった。
