@@ -3,7 +3,9 @@ from pathlib import Path
 
 from rdflib import Graph
 
-_USAGE = "usage: uv run python scripts/rdf/parse_turtle.py <ttl_path>"
+from validation_report import make_entry, split_json_flag, write_results
+
+_USAGE = "usage: uv run python scripts/rdf/parse_turtle.py <ttl_path> [--json <path>]"
 
 
 def _parse_graph(path: Path) -> Graph:
@@ -27,10 +29,22 @@ def _report(count: int, error: str) -> int:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
+    try:
+        argv, json_path = split_json_flag(argv[1:])
+    except ValueError as exc:
+        print(f"{exc}\n{_USAGE}", file=sys.stderr)
+        return 2
+    if len(argv) != 1:
         print(_USAGE, file=sys.stderr)
         return 2
-    return _report(*_parse(Path(argv[1])))
+    path = Path(argv[0])
+    count, error = _parse(path)
+    if json_path:
+        write_results(json_path, [make_entry(1, "TURTLE_PARSE", str(path),
+                                             "FAILED" if error else "PASSED",
+                                             "TURTLE_PARSE_ERROR" if error else None,
+                                             {"triples": count} if not error else {"error": error})])
+    return _report(count, error)
 
 
 if __name__ == "__main__":

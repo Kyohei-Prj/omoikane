@@ -1,6 +1,6 @@
 ---
 name: fidelity-audit
-description: 意味的忠実性の共有知識（3点照合の意味、過剰一般化の定義、例外条件チェック、findings kindの使い分け指針）
+description: 意味的忠実性の共有知識（3点照合の意味、過剰一般化・意味の強化・弱化・矛盾・網羅性・根拠整合性の検査、findings kindの使い分け指針）
 ---
 
 # fidelity-audit
@@ -15,6 +15,25 @@ description: 意味的忠実性の共有知識（3点照合の意味、過剰一
 
 構造の妥当性（SHACL適合・Turtle構文・SPARQL実行）は意味的忠実性を保証しない。SHACLがconformsしていても、ルールにない制約が含まれていたり、ルールの例外が欠けていたりしうる。
 
+## 検査項目
+
+| 検査 | 内容 |
+| --- | --- |
+| Semantic Preservation | 元の業務ルールの意味が保存されているか |
+| Semantic Strengthening | 原文にない制約を追加していないか |
+| Semantic Weakening | 必要な制約が失われていないか |
+| Contradiction | ルール同士・公理同士の矛盾がないか |
+| Coverage | すべての重要なルール（意味要素）が表現されているか |
+| Provenance Integrity | Evidenceが実際の公理を支持しているか |
+| Unsupported Assumption | 暗黙の推論を事実として表現していないか |
+
+## 意味の強化と弱化の区別（重要）
+
+- **Semantic Strengthening（強化）**: 原文にない制約の追加。例: 原文「申請者は申請を提出できる」から `Applicant SubClassOf Person` とすることは、別の根拠がない限り原文にない意味を追加している可能性がある。
+- **Semantic Weakening（弱化）**: 原文にある必須条件の脱落。逆向き（公理が原文より弱い・過少一般化）も忠実性逸脱である。
+
+両者は別々の findings kind として報告する。
+
 ## 「過剰な一般化」の定義
 
 公理がルール・原文が主張する範囲より広く主張している状態。典型例:
@@ -23,7 +42,9 @@ description: 意味的忠実性の共有知識（3点照合の意味、過剰一
 - 原文にない制約（基数・必須性・値の制限など）を公理が追加する
 - 原文の条件付き主張が、公理では無条件の主張になっている
 
-逆向き（公理が原文より弱い・過少一般化）も忠実性逸脱である。
+## 網羅性（意味要素単位）
+
+網羅性は rule_id の対応関係だけでなく、ルールの意味要素（主体・行為・対象・条件・例外・制約）に分解して評価する。CQ側も `covers_elements` で意味要素単位の検証を行うため、監査も業務上重要な意味が表現されているかを確認する。
 
 ## 例外条件のチェック
 
@@ -43,4 +64,9 @@ description: 意味的忠実性の共有知識（3点照合の意味、過剰一
 | `unsupported_axiom` | 公理の根拠がルール・原文から確認できない |
 | `missing_exception` | 原文の例外条件が公理で表現されていない |
 | `over_generalization` | 公理がルール・原文の範囲を越えて広く主張している |
+| `semantic_strengthening` | 原文にない制約・意味を追加している |
+| `semantic_weakening` | 原文にある必須条件が失われている |
+| `contradiction` | ルール同士または公理同士が矛盾している |
+| `coverage_gap` | 業務上重要な意味が表現されていない |
 | `evidence_gap` | evidence 引用を原文と照合できない |
+| `unsupported_assumption` | 暗黙の推論を事実として表現している |

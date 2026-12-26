@@ -1,6 +1,6 @@
 ---
 name: owl-engineering
-description: OWL 2設計の共有知識（OWL 2 DL・RDF Turtle設計原則、プロパティ設計、ドメイン・レンジ規律、階層設計、prefix hygiene、禁止事項）
+description: OWL 2設計の共有知識（OWL 2 DL・RDF Turtle設計原則、プロパティ設計、ドメイン・レンジの推論的意味、OWLとSHACLの役割分担、階層設計、prefix hygiene、禁止事項）
 ---
 
 # owl-engineering
@@ -16,10 +16,24 @@ description: OWL 2設計の共有知識（OWL 2 DL・RDF Turtle設計原則、�
 - DatatypeProperty は個体とリテラル（文字列・数値・日付）を結ぶ。
 - リテラル値で表現できる関係を ObjectProperty で表現しない。
 
-## ドメイン・レンジの規律
+## ドメイン・レンジの規律（重要な意味論）
 
-- domain/range はプロパティの意味を制限するconstraintであり、業務ルールまたはCQに根拠がある場合のみ追加する。
-- 制約はルールに存在する意味以上に強めない。過剰な制約はオントロジーの意味を狭める。
+- **OWL の domain/range はデータベースの外部キー制約とは異なる。** `ex:approves rdfs:domain ex:Approver` と定義すると、`ex:approves` を主語とするリソースは OWL の意味論上 `ex:Approver` に属すると**推論**される。「型を検査して違反を報告する」動作ではない。
+- 業務ルールに「承認者は管理者である」と書いてあるからといって、安易に domain を設定してはいけない。
+- 「あるプロパティが特定のクラスにしか使われない」という業務上の前提と、OWL で domain を定義することを区別すべき。
+- データに対する入力制約・構造制約の検査には SHACL の方が適切な場合がある。
+- 役割分担: **OWL は意味的な推論・概念間の関係を表現する。SHACL はデータに対する入力制約・構造制約を表現する。**
+- domain/range はプロパティの意味を制限するconstraintであり、業務ルールまたはCQに根拠がある場合のみ追加する。制約はルールに存在する意味以上に強めない。
+
+## 未規定の保持
+
+- 原文に明記されない制約（人数・多重性・同一人物可否など）は、勝手に `owl:FunctionalProperty` や基数制約を追加しない。
+- 判断が得られていない事項は「未規定＝制約を付与しない」として保持する。これが安全な既定である。
+
+## 複雑な公理の表現
+
+- EquivalentClasses・DisjointClasses・複雑な Class Expression・PropertyChain・Cardinality 制約など、単純な三重項に押し込めると意味が失われる公理は、`axiom_type` と `expression`（OWL 2 構文レベルの中間表現）で表現する（`schemas/axiom.schema.json` 参照）。
+- 3要素表現に収まる公理は従来どおり subject/predicate/object を使う。
 
 ## 階層設計
 
@@ -30,9 +44,11 @@ description: OWL 2設計の共有知識（OWL 2 DL・RDF Turtle設計原則、�
 
 - TTLの先頭で使用 prefix をすべて宣言する（`ex:` / `owl:` / `rdf:` / `rdfs:` / `prov:` など）。
 - 文書全体で prefixed name を一様に使い、URIを直接混ぜない。
+- `ex:` の base URI はリポジトリの Shape テンプレート（`ontology/shapes.ttl`）と一致させる（`https://example.org/onto#`）。Shape は共通テンプレートであり、オントロジー側の namespace 逸脱は SHACL 検証の全注釈違反として表面化する。
 
 ## 禁止事項
 
 - クラスと個体の混同（特定個体をクラスとしてモデル化する）。
 - ルールに根拠のない disjointness・基数制約の追加。
 - CQへの回答に不要なプロパティの「念のため」の追加。
+- domain/range の外部キー制約的な誤用（型検査ではなく推論としての理解）。

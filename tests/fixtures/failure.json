@@ -1,0 +1,34 @@
+{
+  "failure_id": "FAIL-001",
+  "failure_type": "SYNTAX_ERROR",
+  "root_cause": {
+    "category": "SPARQL_ISSUE",
+    "confidence": 0.98,
+    "reason": "FILTER式の閉じ括弧が不足している"
+  },
+  "affected_artifact": {
+    "type": "SPARQL_QUERY",
+    "id": "SQ-001",
+    "file": "sparql/CQ-001.rq"
+  },
+  "evidence": [
+    "SPARQL parser error at line 4"
+  ],
+  "repair": {
+    "agent": "query-engineer",
+    "scope": "LOCAL",
+    "target": "SQ-001",
+    "change_type": "PATCH",
+    "instruction": "FILTER式のみを修正する。他のクエリは変更しない",
+    "invariants": [
+      "SQ-001 の SELECT 変数と結果形式を維持する",
+      "他の SPARQL ファイルを変更しない",
+      "オントロジーを変更しない"
+    ]
+  },
+  "regression_tests": [
+    "SQ-001 syntax",
+    "SQ-001 execution",
+    "CQ-001 coverage"
+  ]
+}

@@ -11,5 +11,6 @@
     "EV-001"
   ],
   "confidence": 0.95,
+  "classification": "CONFIRMED",
   "ambiguities": []
 }

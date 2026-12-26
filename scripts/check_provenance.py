@@ -5,7 +5,10 @@ from pathlib import Path
 
 from validate_artifact import collect_errors
 
-_USAGE = "usage: uv run python scripts/check_provenance.py <run_dir>"
+sys.path.insert(0, str(Path(__file__).resolve().parent / "rdf"))
+from validation_report import make_entry, split_json_flag, write_results
+
+_USAGE = "usage: uv run python scripts/check_provenance.py <run_dir> [--json <path>]"
 _SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schemas" / "axiom.schema.json"
 _AXIOM_ID_PATTERN = re.compile(r'ex:axiomId "([^"]+)"')
 
@@ -30,12 +33,17 @@ def _derivable_ids(rules: object, cqs: object, glossary: object) -> set:
     return _ids_of(rules, "rule_id") | _ids_of(cqs, "cq_id") | _ids_of(glossary, "term")
 
 
+def _rule_evidence_ids(rules: object) -> set:
+    return {ev for rule in rules if isinstance(rule, dict)
+            for ev in rule.get("evidence_ids", [])}
+
+
 def _load_all(paths: dict) -> tuple:
     schema = _load_json(_SCHEMA_PATH)
     assertions = _load_json(paths["assertions"])
     ttl = paths["ttl"].read_text(encoding="utf-8")
     arts = [_load_json(paths[key]) for key in ("rules", "cqs", "glossary")]
-    return schema, assertions, ttl, _derivable_ids(*arts)
+    return schema, assertions, ttl, _derivable_ids(*arts), _rule_evidence_ids(arts[0])
 
 
 def _schema_errors(assertions: list, schema: dict) -> list[str]:
@@ -60,6 +68,12 @@ def _annotation_mismatch_errors(ledger: set, annotated: set) -> list[str]:
     return missing + orphan
 
 
+def _business_evidence_errors(assertions: list, rule_evidence: set) -> list[str]:
+    return [f"{axiom['axiom_id']}: BUSINESS_EVIDENCE '{e['evidence_id']}' not in rules' evidence_ids"
+            for axiom in assertions for e in axiom.get("evidence", [])
+            if e.get("kind") == "BUSINESS_EVIDENCE" and e.get("evidence_id") not in rule_evidence]
+
+
 def _correspondence_errors(assertions: list, ttl: str) -> list[str]:
     if "owl:Axiom" not in ttl:
         return ["TTL contains no owl:Axiom annotations"]
@@ -67,8 +81,9 @@ def _correspondence_errors(assertions: list, ttl: str) -> list[str]:
     return _annotation_mismatch_errors(ledger, set(_AXIOM_ID_PATTERN.findall(ttl)))
 
 
-def _later_errors(assertions: list, ttl: str, derivable: set) -> list[str]:
+def _later_errors(assertions: list, ttl: str, derivable: set, rule_evidence: set) -> list[str]:
     return (_empty_evidence_errors(assertions) + _unresolved_derived_errors(assertions, derivable)
+            + _business_evidence_errors(assertions, rule_evidence)
             + _correspondence_errors(assertions, ttl))
 
 
@@ -79,11 +94,11 @@ def _try_load(run_dir: str):
         return f"cannot load artifacts: {exc}"
 
 
-def _all_errors(schema: dict, assertions: object, ttl: str, derivable: set) -> list[str]:
+def _all_errors(schema: dict, assertions: object, ttl: str, derivable: set, rule_evidence: set) -> list[str]:
     if not isinstance(assertions, list):
         return ["assertions.json must be a JSON array"]
     errors = _schema_errors(assertions, schema)
-    return errors or _later_errors(assertions, ttl, derivable)
+    return errors or _later_errors(assertions, ttl, derivable, rule_evidence)
 
 
 def _run_checks(run_dir: str) -> list[str]:
@@ -101,10 +116,21 @@ def _report(errors: list[str]) -> int:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
+    try:
+        argv, json_path = split_json_flag(argv[1:])
+    except ValueError as exc:
+        print(f"{exc}\n{_USAGE}", file=sys.stderr)
+        return 2
+    if len(argv) != 1:
         print(_USAGE, file=sys.stderr)
         return 2
-    return _report(_run_checks(argv[1]))
+    errors = _run_checks(argv[0])
+    if json_path:
+        write_results(json_path, [make_entry(1, "PROVENANCE", None,
+                                             "FAILED" if errors else "PASSED",
+                                             "PROVENANCE_ERROR" if errors else None,
+                                             {"errors": errors} if errors else {})])
+    return _report(errors)
 
 
 if __name__ == "__main__":

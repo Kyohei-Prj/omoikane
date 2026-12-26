@@ -1,13 +1,30 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
-  "required": ["cq_id", "question", "related_rules", "expected_answer_type", "required_concepts", "expected_behavior"],
+  "required": ["cq_id", "question", "related_rules", "expected_answer_type", "required_concepts", "expected_behavior", "knowledge_scope", "requires_instance_data", "requires_reasoning"],
   "properties": {
     "cq_id": { "type": "string" },
     "question": { "type": "string" },
     "related_rules": { "type": "array", "minItems": 1 },
     "expected_answer_type": { "type": "string" },
     "required_concepts": { "type": "array" },
-    "expected_behavior": { "type": "string" }
+    "expected_behavior": { "type": "string" },
+    "knowledge_scope": {
+      "description": "回答に必要な知識の種類。TBox=クラス・プロパティ・公理の構造、ABox=個体や個体間の関係、TBox+ABox=両方、METADATA=出典・生成履歴・公理の根拠。TBox専用グラフで検証するパイプラインでは ABox を要求する CQ を検証対象から除外するか、TBoxに適した質問へ再設計する",
+      "enum": ["TBox", "ABox", "TBox+ABox", "METADATA"]
+    },
+    "requires_instance_data": {
+      "description": "個体データ（ABox）なしには回答不能か",
+      "type": "boolean"
+    },
+    "requires_reasoning": {
+      "description": "OWL 推論なしには回答不能か（明示的三重項では不十分）",
+      "type": "boolean"
+    },
+    "covers_elements": {
+      "description": "対応する業務ルールのどの意味要素（主体・行為・条件・例外など）を検証するか。網羅性は rule_id の対応関係だけでなくこの分解単位で評価する",
+      "type": "array",
+      "items": { "enum": ["subject", "action", "object", "conditions", "exceptions", "constraints"] }
+    }
   }
 }

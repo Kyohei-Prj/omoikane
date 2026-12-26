@@ -1,6 +1,6 @@
 {
   "cq_id": "CQ-001",
-  "question": "承認済みの申請は何か？",
+  "question": "承認可能な申請にはどのようなクラス・関係が定義されているか？",
   "related_rules": [
     "BR-001"
   ],
@@ -10,5 +10,9 @@
     "Approver",
     "Application"
   ],
-  "expected_behavior": "承認済み申請を取得する"
+  "expected_behavior": "承認済み申請を取得する",
+  "knowledge_scope": "TBox",
+  "requires_instance_data": false,
+  "requires_reasoning": false,
+  "covers_elements": ["subject", "action", "object", "conditions"]
 }

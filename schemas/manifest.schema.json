@@ -36,7 +36,38 @@
       "required": ["max_attempts", "attempts"],
       "properties": {
         "max_attempts": { "type": "integer" },
-        "attempts": { "type": "integer" }
+        "attempts": { "type": "integer" },
+        "failures": {
+          "description": "failure_id ごとの再試行回数。同一失敗の反復による無駄な修正を防ぐ停止条件に使う",
+          "type": "object",
+          "additionalProperties": { "type": "integer" }
+        }
+      }
+    },
+    "observability": {
+      "description": "再現性・監査可能性の記録（任意）：使用モデル、実行時刻、エージェント実行ID、成果物ハッシュ",
+      "type": "object",
+      "properties": {
+        "model": { "type": "string" },
+        "started_at": { "type": "string" },
+        "finished_at": { "type": "string" },
+        "agent_runs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["agent", "run_id"],
+            "properties": {
+              "agent": { "type": "string" },
+              "run_id": { "type": "string" },
+              "at": { "type": "string" }
+            }
+          }
+        },
+        "artifact_hashes": {
+          "description": "scripts/reporting/fingerprint.py が生成する logs/fingerprint.json への参照またはインラインハッシュ",
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
       }
     },
     "artifacts": { "type": "object" },

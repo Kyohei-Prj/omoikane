@@ -4,10 +4,16 @@
   "required": ["axiom_id", "axiom_type", "subject", "predicate", "object", "derived_from", "evidence", "generation"],
   "properties": {
     "axiom_id": { "type": "string" },
-    "axiom_type": { "type": "string" },
+    "axiom_type": {
+      "description": "OWL 2 公理の種别名（例: Declaration / SubClassOf / EquivalentClasses / DisjointClasses / ClassAssertion / AnnotationAssertion など）。三重項で表現できない公理（EquivalentClasses、DisjointClasses、複雑な Class Expression、PropertyChain、Cardinality 制約など）は expression に構文レベルの中間表現を持つ"
+    },
     "subject": { "type": "string" },
     "predicate": { "type": "string" },
     "object": { "type": "string" },
+    "expression": {
+      "description": "OWL 2 構文レベルの中間表現（例: {\"sub_class\": {...}, \"super_class\": {...}}）。subject/predicate/object の3要素に押し込めると意味が失われる公理で使用する",
+      "type": "object"
+    },
     "derived_from": { "type": "array", "items": { "type": "string" } },
     "evidence": {
       "type": "array",

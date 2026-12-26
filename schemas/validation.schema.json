@@ -1,11 +1,36 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
-  "required": ["iteration", "passed", "violations", "proposed_fixes"],
+  "required": ["iteration", "passed", "results"],
   "properties": {
     "iteration": { "type": "integer", "minimum": 0 },
-    "passed": { "type": "boolean" },
-    "violations": { "type": "array" },
-    "proposed_fixes": { "type": "array" }
+    "passed": {
+      "description": "全検証器の統合判定。FAILED/ERROR が1件でもあれば false",
+      "type": "boolean"
+    },
+    "results": {
+      "description": "検証器ごとの共通形式の結果。SHACL/SPARQL/Provenance などの検証器がそれぞれ出力し、scripts/rdf/collect_validation.py が統合する",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["validation_id", "validator", "target_id", "status", "failure_type", "details"],
+        "properties": {
+          "validation_id": { "type": "string" },
+          "validator": {
+            "enum": ["TURTLE_PARSE", "SHACL", "SPARQL_SYNTAX", "SPARQL_EXECUTION", "PROVENANCE", "REFERENCES", "CQ_COVERAGE", "OWL_CONSISTENCY", "FIDELITY"]
+          },
+          "target_id": {
+            "description": "違反・失敗の対象ID（axiom_id / query_id / CQ id など）。全体検証では null",
+            "type": ["string", "null"]
+          },
+          "status": { "enum": ["PASSED", "FAILED", "ERROR", "SKIPPED"] },
+          "failure_type": {
+            "description": "失敗の表面形式（例: SYNTAX_ERROR / COLUMN_MISMATCH / ASSERTION_FAILED）。根本原因の分類は failure.schema.json の root_cause.category を使う",
+            "type": ["string", "null"]
+          },
+          "details": { "type": "object" }
+        }
+      }
+    }
   }
 }

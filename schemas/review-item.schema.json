@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["item_id", "rule_id", "classification", "status", "summary", "judgment_questions", "resolution", "resolution_status"],
+  "properties": {
+    "item_id": { "type": "string" },
+    "rule_id": { "type": "string" },
+    "classification": { "enum": ["CONFIRMED", "AMBIGUOUS", "INFERRED"] },
+    "status": {
+      "description": "NEEDS_REVIEW のみ人間確認が必要。CONFIRMED は要約提示のみ",
+      "enum": ["CONFIRMED", "NEEDS_REVIEW"]
+    },
+    "summary": { "type": "string" },
+    "judgment_questions": {
+      "description": "人間に提示する意味的判断の問い（ambiguity から重要度・影響度で選別）",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["ambiguity_id", "question", "interpretations", "impact", "required_for_design"],
+        "properties": {
+          "ambiguity_id": { "type": "string" },
+          "question": { "type": "string", "minLength": 1 },
+          "interpretations": { "type": "array", "items": { "type": "string" } },
+          "impact": { "enum": ["low", "medium", "high"] },
+          "required_for_design": { "type": "boolean" }
+        }
+      }
+    },
+    "resolution": {
+      "description": "人間の裁定。未解決・不要は null。制約を設けない判断は \"UNSPECIFIED\"",
+      "type": ["string", "null"]
+    },
+    "resolution_status": {
+      "description": "PENDING=人間裁定待ち、RESOLVED=裁定済みまたは確認不要、UNSPECIFIED=未規定として確定",
+      "enum": ["PENDING", "RESOLVED", "UNSPECIFIED"]
+    }
+  }
+}

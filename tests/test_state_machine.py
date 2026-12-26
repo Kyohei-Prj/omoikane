@@ -93,6 +93,14 @@ def test_happy_path_reaches_completed():
     assert machine.manifest["status"] == "COMPLETED"
 
 
+def test_approve_records_approval_in_manifest():
+    machine = machine_at_gate()
+    machine.approve()
+    approval = machine.manifest["approval"]
+    assert approval["status"] == "approved"
+    assert approval["approved_at"]
+
+
 def test_gate_blocks_unapproved_advance():
     machine = machine_at_gate()
     with pytest.raises(GateBlockedError):
@@ -152,3 +160,31 @@ def test_manifest_round_trip(tmp_path):
     reach_validating(machine)
     perform_repairs(machine, 1)
     assert round_trip(machine, tmp_path) == machine.manifest
+
+def test_same_failure_repeated_three_times_needs_review():
+    machine = new_machine()
+    reach_validating(machine)
+    machine.validation_failed("FAIL-001")
+    machine.repair_complete()
+    machine.validation_failed("FAIL-001")
+    machine.repair_complete()
+    machine.validation_failed("FAIL-001")
+    assert machine.manifest["status"] == "NEEDS_REVIEW"
+
+
+def test_distinct_failures_do_not_trigger_repeat_stop():
+    machine = new_machine()
+    reach_validating(machine)
+    machine.validation_failed("FAIL-001")
+    machine.repair_complete()
+    machine.validation_failed("FAIL-002")
+    assert machine.manifest["status"] == "REPAIRING"
+
+
+def test_failure_counts_round_trip(tmp_path):
+    machine = new_machine()
+    reach_validating(machine)
+    machine.validation_failed("FAIL-001")
+    machine.save(tmp_path / "manifest.json")
+    reloaded = load_manifest(tmp_path / "manifest.json")
+    assert reloaded["retry"]["failures"] == {"FAIL-001": 1}

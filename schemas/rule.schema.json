@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
-  "required": ["rule_id", "statement", "subject", "action", "conditions", "exceptions", "evidence_ids", "confidence", "ambiguities"],
+  "required": ["rule_id", "statement", "subject", "action", "conditions", "exceptions", "evidence_ids", "confidence", "classification", "ambiguities"],
   "properties": {
     "rule_id": { "type": "string" },
     "statement": { "type": "string" },
@@ -11,6 +11,33 @@
     "exceptions": { "type": "array" },
     "evidence_ids": { "type": "array", "items": { "type": "string" } },
     "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
-    "ambiguities": { "type": "array" }
+    "classification": {
+      "description": "原文から明確に読み取れるか（CONFIRMED）、複数の解釈が立つか（AMBIGUOUS）、原文に明記されていない設計上必要な推論か（INFERRED）",
+      "enum": ["CONFIRMED", "AMBIGUOUS", "INFERRED"]
+    },
+    "ambiguities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["ambiguity_id", "question", "interpretations", "impact", "required_for_design", "resolution"],
+        "properties": {
+          "ambiguity_id": { "type": "string" },
+          "question": { "type": "string", "minLength": 1 },
+          "interpretations": { "type": "array", "items": { "type": "string" } },
+          "impact": {
+            "description": "誤解釈が後工程（オントロジー設計）へ与える影響",
+            "enum": ["low", "medium", "high"]
+          },
+          "required_for_design": {
+            "description": "クラス・プロパティ・制約の設計を左右する判断か",
+            "type": "boolean"
+          },
+          "resolution": {
+            "description": "人間の裁定。未解決は null。ユーザーが制約を設けない判断をした場合は \"UNSPECIFIED\" を入れる",
+            "type": ["string", "null"]
+          }
+        }
+      }
+    }
   }
 }

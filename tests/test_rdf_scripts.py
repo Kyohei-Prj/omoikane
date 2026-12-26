@@ -16,6 +16,8 @@ BROKEN_TTL = ("@prefix ex: <https://example.org/ontology/> .\n"
               "ex:Applicant a owl:Class )\n")
 
 CQS = [{"cq_id": "CQ-001"}, {"cq_id": "CQ-002"}]
+ABOX_CQS = [{"cq_id": "CQ-001"},
+            {"cq_id": "CQ-002", "knowledge_scope": "ABox", "requires_instance_data": True}]
 
 QUERY_1 = {"query_id": "SQ-001", "cq_id": "CQ-001", "file": "sparql/CQ-001.rq",
            "expected_result_type": "bindings", "expected_columns": ["applicant"]}
@@ -121,3 +123,24 @@ def test_check_sparql_wrong_argc_exits_2():
     command = [sys.executable, "scripts/rdf/check_sparql.py"]
     result = subprocess.run(command, cwd=REPO_ROOT, capture_output=True, text=True)
     assert result.returncode == 2 and "usage" in result.stderr
+
+
+def test_abox_cq_excluded_from_required_coverage(tmp_path):
+    result = run_check(make_run(tmp_path, [QUERY_1], cqs=ABOX_CQS))
+    assert (result.returncode, result.stdout.strip()) == (0, "OK")
+
+
+def test_query_against_abox_cq_exits_1(tmp_path):
+    queried = {**QUERY_2, "cq_id": "CQ-002"}
+    result = run_check(make_run(tmp_path, [QUERY_1, queried], cqs=ABOX_CQS))
+    assert result.returncode == 1 and "ABox" in result.stderr
+
+
+def test_check_sparql_json_flag_writes_entries(tmp_path):
+    out = tmp_path / "results.json"
+    command = [sys.executable, "scripts/rdf/check_sparql.py",
+               str(make_run(tmp_path, [QUERY_1, QUERY_2])), "--json", str(out)]
+    result = subprocess.run(command, cwd=REPO_ROOT, capture_output=True, text=True)
+    assert result.returncode == 0
+    entries = json.loads(out.read_text(encoding="utf-8"))
+    assert {entry["validator"] for entry in entries} == {"SPARQL_SYNTAX", "CQ_COVERAGE"}

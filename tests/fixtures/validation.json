@@ -1,10 +1,22 @@
 {
   "iteration": 0,
-  "passed": false,
-  "violations": [
-    "CQ-001 のSPARQLクエリの結果が空だった"
-  ],
-  "proposed_fixes": [
-    "CQ-001 用クエリのトリプルパターンを修正する"
+  "passed": true,
+  "results": [
+    {
+      "validation_id": "VAL-SHACL-001",
+      "validator": "SHACL",
+      "target_id": null,
+      "status": "PASSED",
+      "failure_type": null,
+      "details": { "conforms": true, "violations": 0 }
+    },
+    {
+      "validation_id": "VAL-SPARQL_EXECUTION-001",
+      "validator": "SPARQL_EXECUTION",
+      "target_id": "SQ-001",
+      "status": "PASSED",
+      "failure_type": null,
+      "details": { "rows": 3 }
+    }
   ]
 }

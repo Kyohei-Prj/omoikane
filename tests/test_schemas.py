@@ -4,6 +4,8 @@ from pathlib import Path
 import jsonschema
 import pytest
 
+from validate_artifact import collect_errors, local_registry
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCHEMA_DIR = REPO_ROOT / "schemas"
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
@@ -17,17 +19,27 @@ SCHEMA_NAMES = [
     "validation",
     "fidelity",
     "manifest",
+    "failure",
+    "review",
+    "review-item",
 ]
 
 MUTATIONS = [
     ("document", "document_id", None),
     ("rule", "statement", None),
+    ("rule", "classification", None),
     ("cq", "cq_id", None),
+    ("cq", "knowledge_scope", None),
     ("glossary", "term", 0),
     ("axiom", "axiom_id", None),
     ("validation", "iteration", None),
     ("fidelity", "passed", None),
     ("manifest", "retry", None),
+    ("failure", "failure_id", None),
+    ("failure", "root_cause", None),
+    ("review", "run_id", None),
+    ("review-item", "item_id", None),
+    ("review-item", "resolution_status", None),
 ]
 
 
@@ -37,6 +49,10 @@ def load_json(path: Path):
 
 def schema_for(name: str):
     return load_json(SCHEMA_DIR / f"{name}.schema.json")
+
+
+def errors_for(name: str, instance) -> list[str]:
+    return collect_errors(instance, schema_for(name), local_registry(str(SCHEMA_DIR / f"{name}.schema.json")))
 
 
 def mutated_copy(name: str, field: str, index):
@@ -53,12 +69,9 @@ def test_schema_file_is_valid_draft_2020_12(name):
 
 @pytest.mark.parametrize("name", SCHEMA_NAMES)
 def test_valid_fixture_passes_schema(name):
-    validator = jsonschema.Draft202012Validator(schema_for(name))
-    validator.validate(load_json(FIXTURE_DIR / f"{name}.json"))
+    assert errors_for(name, load_json(FIXTURE_DIR / f"{name}.json")) == []
 
 
 @pytest.mark.parametrize("name,field,index", MUTATIONS)
 def test_schema_rejects_mutated_instance(name, field, index):
-    validator = jsonschema.Draft202012Validator(schema_for(name))
-    with pytest.raises(jsonschema.ValidationError):
-        validator.validate(mutated_copy(name, field, index))
+    assert errors_for(name, mutated_copy(name, field, index))

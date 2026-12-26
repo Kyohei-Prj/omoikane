@@ -18,7 +18,9 @@ ASSERTIONS = [{
                   "citation": "申請者は承認されなければならない。"}],
     "generation": {"agent": "ontology-engineer", "run_id": "RUN-TEST"},
 }]
-VALIDATION = {"iteration": 0, "passed": True, "violations": [], "proposed_fixes": []}
+VALIDATION = {"iteration": 0, "passed": True, "results": [
+    {"validation_id": "VAL-SHACL-001", "validator": "SHACL", "target_id": None,
+     "status": "PASSED", "failure_type": None, "details": {"conforms": True}}]}
 FIDELITY = {"passed": True, "findings": [
     {"kind": "over_generalization", "detail": "BR-001 の例外条件が表現されていることを確認した。"}]}
 
@@ -58,7 +60,8 @@ def test_complete_run_dir_generates_full_report(tmp_path):
     report = report_of(run_dir)
     for expected in ("# Pipeline Report: RUN-TEST", "ルール↔公理対応表", "公理↔根拠対応表",
                      "検証・監査所見", "BR-001", "AX-0001", "申請者は承認されなければならない。",
-                     "COMPLETED", "validation.passed: True", "fidelity.passed: True"):
+                     "COMPLETED", "validation.passed: True", "fidelity.passed: True",
+                     "- review: なし", "owl_consistency: 未検査"):
         assert expected in report
 
 

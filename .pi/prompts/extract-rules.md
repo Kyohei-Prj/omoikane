@@ -16,7 +16,20 @@
 2. 分解（主体 / action / 条件 / 例外）
 3. 原文引用（各ルールに対応する原文文書を特定）
 4. EV-NNN 付与（引用文に根拠IDを採番）
-5. 曖昧性フラグ（判定に迷った点を `ambiguities` に記録）
+5. 分類（`classification`）:
+   - `CONFIRMED` — 原文から明確に読み取れる事項
+   - `AMBIGUOUS` — 複数の解釈が成立する事項
+   - `INFERRED` — 原文に明記されていないが設計上必要な推論
+6. 構造化曖昧性（`ambiguities`）: 曖昧点ごとに `{ambiguity_id, question, interpretations, impact, required_for_design, resolution}` を記録する。
+   - `impact` は誤解釈が後工程（オントロジー設計）へ与える影響（`low` / `medium` / `high`）
+   - `required_for_design` はクラス・プロパティ・制約の設計を左右するか
+   - `resolution` は常に `null`（裁定は人間のレビューゲートで行う。エージェントが勝手に解決しない）
+
+## 未規定の原則（重要）
+
+原文に明記されていない制約（人数・多重性・同一人物の可否など）を補完してはいけない。
+「適切に」「必要に応じ」などの表現も解釈を補完せず原文のまま記録する。
+判断が要る事項は `ambiguities` として残す。下流では「未規定＝制約を付与しない」選択肢がとられる。
 
 ## 成果物の扱い
 

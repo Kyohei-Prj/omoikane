@@ -1,0 +1,24 @@
+{
+  "run_id": "RUN-20261225-001",
+  "approved_at": null,
+  "items": [
+    {
+      "item_id": "RI-001",
+      "rule_id": "BR-002",
+      "classification": "AMBIGUOUS",
+      "status": "NEEDS_REVIEW",
+      "summary": "管理者は申請を承認する。",
+      "judgment_questions": [
+        {
+          "ambiguity_id": "AMB-001",
+          "question": "管理者と申請者は同一人物でもよいか",
+          "interpretations": ["same_person_allowed", "different_person_required"],
+          "impact": "high",
+          "required_for_design": true
+        }
+      ],
+      "resolution": null,
+      "resolution_status": "PENDING"
+    }
+  ]
+}

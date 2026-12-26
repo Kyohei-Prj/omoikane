@@ -7,7 +7,7 @@
 以下のフィールドがタスクに直接含まれる。ファイル読み込みは不要。いずれも Orchestrator がインラインで埋めるプレースホルダである。
 
 - `run_id` — 実行識別子
-- `rules` — 承認済み業務ルールの配列（`AWAITING_APPROVAL` ゲート通過済み）
+- `rules` — 承認済み業務ルールの配列（レビューゲート通過済み）
 - `source_text` — 正規化済み原文テキスト（入力文書から抽出・正規化したプレーンテキスト）
 - `assertions` — 現在の公理台帳（`schemas/axiom.schema.json` 準拠）
 - `ontology_ttl` — 現在のオントロジーのTurtleテキスト
@@ -20,12 +20,19 @@
 2. 根拠のない公理の検出 — 各公理の evidence が `rules` と `source_text` に照らして裏付けられるか確認する（`UNSUPPORTED` 以外の kind の公理を特に注視する）
 3. 例外条件の欠落確認 — `source_text` にある例外条件（「〜を除く」「〜でない限り」等）が公理上で表現されているか確認する
 4. 過剰一般化の検出 — 公理がルール・原文の範囲を越えて広く主張していないか確認する
-5. findings をまとめ、blocking な所見があれば `passed: false` として `passed` を判定する
+5. 意味の強化・弱化の区別 —
+   - **Semantic Strengthening（意味の強化）**: 原文にない制約を追加していないか。例: 原文「申請者は申請を提出できる」から `Applicant SubClassOf Person` とすることは、別の根拠がない限り原文にない意味の追加
+   - **Semantic Weakening（意味の弱化）**: 原文にある必須条件がオントロジーから失われていないか
+6. 矛盾の確認 — ルール同士、または公理同士が矛盾していないか（disjoint クラスへの同時所属など）
+7. 網羅性の確認 — 業務上重要な意味（ルールの主体・行為・条件・例外などの意味要素）がすべて表現されているか。rule_id の対応関係だけでなく意味要素の分解単位で評価する
+8. 根拠整合性（Provenance Integrity） — Evidence が実際の公理を支持しているか。evidence 引用と公理の内容の対応を確認する
+9. 暗黙の推論の検出（Unsupported Assumption） — 原文に明記されていない推論を事実として表現していないか
+10. findings をまとめ、blocking な所見があれば `passed: false` として `passed` を判定する
 
 ## 返答契約
 
 正しく1つのJSONオブジェクト `{"passed": <bool>, "findings": [{"kind": "...", "detail": "..."}]}` のみを返答し、他は一切書かない（`schemas/fidelity.schema.json` 適合）。
-`kind` は自由文字列、`detail` には該当する識別子（`axiom_id` / `rule_id`）と引用テキストを明示する。
+`kind` は自由文字列だが、`fidelity-audit` スキルの kind 使い分け指針（`missing_rule` / `unsupported_axiom` / `missing_exception` / `over_generalization` / `evidence_gap` / `semantic_strengthening` / `semantic_weakening` / `contradiction` / `coverage_gap` / `unsupported_assumption`）を用いる。`detail` には該当する識別子（`axiom_id` / `rule_id`）と引用テキストを明示する。
 
 ## 成果物の扱い
 

@@ -1,6 +1,6 @@
 ---
 name: axiom-provenance
-description: 公理根拠の共有知識（OWL 2 Axiom Annotationの仕組み、PROV-O連携、4種のevidence、AX-NNNNとTTL注釈の対応）
+description: 公理根拠の共有知識（OWL 2 Axiom Annotationの仕組み、PROV-O連携、4種のevidence、AX-NNNNとTTL注釈の対応、expression中間表現、トレーサビリティ完全性）
 ---
 
 # axiom-provenance
@@ -24,7 +24,28 @@ ex:AX0001 a owl:Axiom ;
 
 - `owl:annotatedSource` / `owl:annotatedProperty` / `owl:annotatedTarget` は公理の3要素を映す。
 - `ex:axiomId` のリテラルは台帳の `axiom_id` と完全一致させる（リソース名 `ex:AX0001` とはハイブンの有無が異なる点に注意）。
-- 匿名ノードを含む複雑な公理は3要素表現では対応できないため、可能な限り3要素で表現可能な粒度の公理に留める。
+- 匿名ノードを含む複雑な公理は3要素表現では対応できないため、`expression`（後述）で意味を保存する。
+
+## 複雑な公理の中間表現（expression）
+
+EquivalentClasses・DisjointClasses・SubClassOf の複雑な Class Expression・PropertyChain・Cardinality 制約など、subject/predicate/object の3要素に押し込めると意味が失われる公理は、OWL 2 構文レベルの中間表現を `expression` に持たせる。
+
+```json
+{
+  "axiom_id": "AX-0010",
+  "axiom_type": "SubClassOf",
+  "expression": {
+    "sub_class": { "type": "NamedClass", "iri": "ex:Manager" },
+    "super_class": { "type": "ObjectSomeValuesFrom", "property": "ex:approves", "filler": "ex:Application" }
+  },
+  "derived_from": ["BR-001"],
+  "evidence": []
+}
+```
+
+- `expression` は任意フィールド。3要素で正確に表現できる公理では使わない。
+- TTL 注釈は従来どおり注釈対象の三重項（annotatedSource/Property/Target）で付ける。
+- `check_provenance.py` は AX-ID の対応と evidence の実在性を検査する。expression を持つ公理の対応は台帳と TTL 注釈の AX-ID 一致で担保する。
 
 ## PROV-Oとの連携
 
@@ -40,3 +61,19 @@ ex:AX0001 a owl:Axiom ;
 | `UNSUPPORTED` | 根拠を特定できない → 公理は必ず削除せず明示的にマークする |
 
 `UNSUPPORTED` は「根拠がないから削除する」ではなく「根拠が特定できないことを明示する」ためのkindである。
+`BUSINESS_EVIDENCE` の `evidence_id` はルールの `evidence_ids` に実在しなければならない（`check_provenance.py` が検査する）。
+
+## Provenance Traceability（対応関係の完全性）
+
+根拠の連鎖は次のグラフとして管理する。CQは必ずしも公理の直接的な根拠ではない点に注意（業務上の要求とオントロジー設計上の根拠は区別する）。
+
+```plaintext
+原文 Evidence (EV-NNN)
+  → 業務ルール (BR-NNN)
+    → Competency Question (CQ-NNN)   [設計上の根拠・任意]
+    → OWL Axiom (AX-NNNN)
+      → SPARQL Query (SQ-NNN)
+```
+
+- `derived_from` に置けるのはルールID・CQ ID・用語の厳密な表記のみ（`check_provenance.py` が検査）。
+- 監査（Fidelity Auditor）は Evidence が実際の公理を支持しているか（Provenance Integrity）を確認する。

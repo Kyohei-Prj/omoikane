@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["failure_id", "failure_type", "root_cause", "affected_artifact", "evidence", "repair", "regression_tests"],
+  "properties": {
+    "failure_id": { "type": "string" },
+    "failure_type": {
+      "description": "検証結果の分類（Step 1）。根本原因とは別軸",
+      "enum": ["SYNTAX_ERROR", "STRUCTURE_CONSTRAINT_VIOLATION", "CQ_UNANSWERED", "FIDELITY_VIOLATION", "VALIDATION_INFRA_FAILURE", "RESULT_TYPE_MISMATCH", "COLUMN_MISMATCH", "ASSERTION_FAILED"]
+    },
+    "root_cause": {
+      "description": "根本原因の診断（Step 2）。特定できない場合は UNKNOWN、複数なら MULTIPLE_CAUSES を使い無理に分類しない",
+      "type": "object",
+      "required": ["category", "confidence", "reason"],
+      "properties": {
+        "category": {
+          "enum": ["SOURCE_ISSUE", "RULE_ISSUE", "CQ_ISSUE", "TERMINOLOGY_ISSUE", "ONTOLOGY_ISSUE", "SHACL_ISSUE", "SPARQL_ISSUE", "VALIDATION_INFRA_ISSUE", "UNKNOWN", "MULTIPLE_CAUSES"]
+        },
+        "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+        "reason": { "type": "string", "minLength": 1 }
+      }
+    },
+    "affected_artifact": {
+      "description": "修正対象の特定（Step 3）。ファイルだけでなく成果物種別とIDで指す",
+      "type": "object",
+      "required": ["type", "id"],
+      "properties": {
+        "type": {
+          "enum": ["RULE", "CQ", "GLOSSARY_TERM", "AXIOM", "SPARQL_QUERY", "SHACL_SHAPE", "ONTOLOGY_TTL", "VALIDATION_SCRIPT"]
+        },
+        "id": { "type": "string" },
+        "file": { "type": ["string", "null"] }
+      }
+    },
+    "evidence": {
+      "description": "診断の根拠（検証器の生出力など）",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "repair": {
+      "description": "修正ルーティングと最小パッチの指示（Step 4）。PATCH は既存テキストの置換単位で指定する",
+      "type": "object",
+      "required": ["agent", "scope", "target", "change_type", "instruction", "invariants"],
+      "properties": {
+        "agent": {
+          "description": "原因分類に応じた修正担当。Infrastructure は Orchestrator、裁定必要なら human",
+          "enum": ["rule-analyst", "cq-designer", "ontology-engineer", "query-engineer", "validation-analyst", "orchestrator", "human"]
+        },
+        "scope": {
+          "description": "修正範囲。原則として最小の Scope を選ぶ",
+          "enum": ["LOCAL", "ENTITY", "ARTIFACT", "DEPENDENCY_CHAIN"]
+        },
+        "target": { "type": "string" },
+        "change_type": {
+          "description": "例: PATCH / REPLACE_ENTITY / REDESIGN。成果物全体の再生成は禁止",
+          "type": "string"
+        },
+        "instruction": { "type": "string", "minLength": 1 },
+        "invariants": {
+          "description": "修正してはいけないもの（対象外公理の維持、Evidence/derived_from の維持など）",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "regression_tests": {
+      "description": "修正後に再実行する検証項目（Step 5）",
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

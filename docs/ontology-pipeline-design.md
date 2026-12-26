@@ -204,6 +204,8 @@ ontology-pipeline/            <- 本リポジトリのルート
     └── test_pipeline.py
 ```
 
+注: 上のツリーは初版計画時の構成である。現在の実構成（新規スキーマ `failure` / `review` / `review-item`、新規スクリプト `review_triage.py` / `check_references.py` / `check_repair_diff.py` / `reporting/collect_validation.py` / `reporting/fingerprint.py`、新規スキル `minimal-repair`・`pipeline-orchestration`）は §11 と改訂履歴を参照。
+
 ### ディレクトリ設計上のルール
 
 1. `.pi/` 以下はpiが認識するリソース（agents・prompts・skills）。Subagent定義は標準のプロジェクト検出パス `.pi/agents/**/*.md` に置く。
@@ -524,6 +526,8 @@ SPARQL生成時には、対象グラフ、推論の有無、データの前提�
 
 検証そのものはPythonスクリプトに任せる。このAgentは検証結果を解釈して修正内容を提案するだけである。
 
+注: 2026-12-26改訂で、本Agentの入出力契約は「検証失敗の分類→根本原因診断→原因別ルーティング→最小パッチ指示」（`schemas/failure.schema.json`、`.pi/prompts/analyze-errors.md`）に変更した。上の記述は初版仕様であり、§11.2・§11.3 が現行仕様。
+
 ### Agent 6：Fidelity Auditor（`.pi/agents/fidelity-auditor.md`）
 
 独立監査。
@@ -684,6 +688,78 @@ validation/
 
 Ontology Engineerが生成した公理を、同じコンテキストのまま自己評価させない。監査では承認済みルールと原文を基準にし、生成エージェントの説明を証拠として扱わない。
 
+## 11. 設計レビュー反映による拡張（2026-12-26）
+
+外部設計レビュー（オントロジー生成エージェントの設計レビュー）の指摘を反映した拡張。パイプラインの基本構造（段階分離・専門サブエージェント・CQ検証・決定論的検証・Axiom Provenance）は維持し、診断・判断・修正の制御レイヤーを追加する。
+
+### 11.1 Selective Human Oversight（Review Triage）
+
+ユーザ確認は業務ルール確定時の1回のまま維持するが、確認対象を「ルール全体」から「後工程の設計に影響する不確実性」へ拡張する。
+
+- ルールは `CONFIRMED` / `AMBIGUOUS` / `INFERRED` に分類し、曖昧性は構造化する（`ambiguity_id`・`question`・`interpretations`・`impact`・`required_for_design`・`resolution`。`schemas/rule.schema.json`）。
+- `scripts/review_triage.py` が確認項目を選別する（Pythonによるルールベース＋Rule Analystの出力。新規サブエージェントは追加しない）。選別基準: 未解決かつ（`impact: high` または `required_for_design: true`）の曖昧性のみ人間に提示。CONFIRMED ルールは要約提示のみ。
+- 確認項目は `review/review.json`（`schemas/review.schema.json` / `review-item.schema.json`）として独立管理し、ユーザー裁定（`resolution` / `resolution_status`）を保存する。裁定しない事項は `"UNSPECIFIED"`（未規定＝制約を付与しない）として明示的に保持する。
+- 確認優先度は Ambiguity × Impact で決まる（両方高＝必ず確認／低×低＝自動処理）。Confidence 単独での自動承認はしない（自己評価の過信防止）。
+
+### 11.2 Root Cause-based Orchestration（失敗診断とルーティング）
+
+検証失敗をそのまま修正するのではなく、根本原因を特定してから専門エージェントに委譲する。
+
+- 原因分類（`schemas/failure.schema.json` の `root_cause.category`）: `SOURCE_ISSUE` / `RULE_ISSUE` / `CQ_ISSUE` / `TERMINOLOGY_ISSUE` / `ONTOLOGY_ISSUE` / `SHACL_ISSUE` / `SPARQL_ISSUE` / `VALIDATION_INFRA_ISSUE` ＋ `UNKNOWN` / `MULTIPLE_CAUSES`（無理な分類を許さない）。
+- 診断は階層的（Step 1 検証結果の分類 → Step 2 根本原因 → Step 3 修正対象（ID指定）→ Step 4 修正担当 → Step 5 回帰検証）。SPARQL の空結果では CQの妥当性→概念の存在→推論可否→クエリの意味→検証設定の順に確認する。
+- 検証結果の種類（`failure_type`）と根本原因（`root_cause.category`）は別軸。SHACL違反は Shape の誤り・ルール抽出の誤解釈の可能性もあり、必ずしもオントロジーの問題ではない。
+- 修正担当は原因別にルーティングする（Ontology Engineer への固定委譲は廃止）。詳細は `.pi/skills/pipeline-orchestration/SKILL.md` §5。
+
+### 11.3 Constrained Self-Repair（パッチベース修復）
+
+成果物全体の再生成方式から、対象箇所へのパッチ適用方式へ変更する。
+
+- 修正範囲は4段階（`LOCAL` / `ENTITY` / `ARTIFACT` / `DEPENDENCY_CHAIN`）で、原則最小を選択。共通ポリシーは `.pi/skills/minimal-repair/SKILL.md`。
+- 不変条件（`repair.invariants`）を明示する（対象外公理のID・意味・Evidence・`derived_from` の維持、他ファイル不変など）。
+- 権威的ゲート: `scripts/check_repair_diff.py` が修復前後の差分を検査する（対象外の成果物・公理が変化していないか）。公理の意味が変わる場合は新しい AX-ID を発行して変更履歴を残す。
+- 根本原因が上流のルールにある場合、下流の成果物だけの局所修正を禁止する（`DEPENDENCY_CHAIN` として依存をたどる）。
+- 停止条件: 同一 `failure_id` の3回目反復で NEEDS_REVIEW（`retry.failures` で失敗IDごとに加算管理）、改善なし時は診断やり直し、原因不明時は NEEDS_REVIEW。
+
+### 11.4 統一 Validation Report
+
+検証器の出力とエラー分析の入力契約を統一する（これまで SHACL は JSON、SPARQL は stderr だった）。
+
+- 各検証器は共通形式の結果エントリ（`validation_id` / `validator` / `target_id` / `status` / `failure_type` / `details`）を出力する（`--json` または iteration ファイル）。
+- `scripts/reporting/collect_validation.py` が Python で統合し `validation/iteration-NN/validation.json`（`schemas/validation.schema.json`）を生成する。統合は LLM に任せない。
+- `execute_sparql.py` は期待形式（bindings/boolean）・期待列に加え、`result_assertions`（no_results / min_results / expected_boolean / every_result_is_instance_of）で期待する結果内容を機械的に比較する。
+
+### 11.5 TBox/ABox の区別（CQ の knowledge_scope）
+
+CQが個体データを要求するのに SPARQL が TBox のみを対象にすると、結果は必ず空になり原因分析を誤らせる。パイプラインの前提条件の不整合である。
+
+- CQ に `knowledge_scope`（`TBox` / `ABox` / `TBox+ABox` / `METADATA`）、`requires_instance_data`、`requires_reasoning`、`covers_elements`（意味要素単位の網羅性評価）を追加（`schemas/cq.schema.json`）。
+- GENERATING_SPARQL では ABox を要求する CQ を検証対象から除外（`excluded_cqs` として報告・記録）し、必要なら cq-designer に TBox への再設計を依頼する。`check_sparql.py` がこの整合を機械的に検査する。
+
+### 11.6 クロスアーティファクト検証（3段）
+
+1. JSON Schema による構造検証（`validate_artifact.py`）
+2. 参照整合性検証（`scripts/check_references.py`: glossary/CQ/queries/review の参照先実在性、`check_provenance.py` の BUSINESS_EVIDENCE とルール evidence_ids の突合）
+3. 意味的検証（Fidelity Auditor）
+
+Subagent の出力を直接信用せず、Python による検証を必須とする。
+
+### 11.7 オントロジー品質
+
+- 公理は OWL 2 構文レベルの中間表現（`expression`）を持ち、三重項に押し込めると意味が失われる公理（EquivalentClasses・DisjointClasses・複雑な Class Expression・PropertyChain・Cardinality）でも意味を保存する（`schemas/axiom.schema.json`）。
+- domain/range は外部キー制約ではなく意味的推論である（主語が該当クラスに推論される）。入力制約は SHACL が適切な場合があり、両者の役割分担を明確にした（`owl-engineering` スキル）。
+- Fidelity Audit に Semantic Strengthening / Semantic Weakening / Contradiction / Coverage / Provenance Integrity / Unsupported Assumption の検査を追加（`fidelity-audit` スキル）。
+- **OWL Reasoner（論理整合性検査）は未導入のまま**: RDF構文検証・SHACL検証・OWL Reasoning は別物であり、最終報告では「OWL整合性: 未検査（Reasoner 未導入）」を明示する。Reasoner（HermiT/ELK）の導入は新規依存（Java必須）であるため、ユーザー承認後の拡張ポイントとして残す（§8）。
+
+### 11.8 再現性・監査可能性
+
+- `scripts/reporting/fingerprint.py` が成果物ハッシュと実行環境（モデル・時刻）を `logs/fingerprint.json` に記録する。
+- manifest に `observability`（モデル・実行時刻・エージェント実行ID・成果物ハッシュ参照）と `retry.failures`（失敗IDごとの加算）を追加（`schemas/manifest.schema.json`）。
+
+### 11.9 未実施（将来のスプリント）
+
+- SPARQL 期待結果の独立検証データセット、E2E評価データセット、KPI計測（Review Efficiency / Diagnosis Accuracy / Repair Precision 等）、修正失敗パターンの蓄積、Agent/Prompt バージョン管理の自動化。
+- OWL Reasoner による論理整合性ゲート（依存承認次第）。
+
 ## 改訂履歴
 
 ### 2026-12-25（初版 + 承認済み修正の反映）
@@ -709,3 +785,19 @@ Ontology Engineerが生成した公理を、同じコンテキストのまま自
 ### 2026-12-25（S-003a：ゲート文言の明確化）
 
 §5.1の承認ゲート記述を「`approve` のみ進行を許可し、進行イベント（`stage_complete` 等の工程進行）は `GateBlockedError` で拒否して状態を変えない」に明確化した。`fail_unrecoverable()` は承認ゲートからも正当な遷移であるため、「その他のイベント」の文言は不正確だった。
+
+### 2026-12-26（設計レビュー反映：診断・修復基盤と Human Review Triage）
+
+外部設計レビューの指摘を §11 として反映した。要点:
+
+1. **Review Triage** — ルールの分類（CONFIRMED/AMBIGUOUS/INFERRED）と構造化曖昧性（impact・required_for_design・resolution）を追加（`rule.schema.json`）。`review_triage.py` と `review.schema.json` / `review-item.schema.json` で確認項目の選別・裁定記録を独立管理。未規定（UNSPECIFIED）の明示的保持。
+2. **失敗診断とルーティング** — `failure.schema.json`（原因8分類＋UNKNOWN/MULTIPLE_CAUSES・修正範囲4段階・invariants・regression_tests）を新設。`analyze-errors.md` を診断手順（5 Step）に改訂。修復担当の固定（Ontology Engineer）を廃止し原因別ルーティングに変更。
+3. **パッチベース修復** — `.pi/skills/minimal-repair/SKILL.md`（最小修復ポリシー）を新設。`check_repair_diff.py` で対象外差分を検査。同一 failure_id の3回目反復で NEEDS_REVIEW（`retry.failures`）。
+4. **統一 Validation Report** — 検証器共通の結果形式（`validation.schema.json` を results 配列に再設計）。`collect_validation.py` で Python 統合。`execute_sparql.py` に期待形式検査と `result_assertions` を追加。
+5. **CQ の knowledge_scope** — TBox/ABox/METADATA の区別を追加（`cq.schema.json`）。ABox CQ の検証除外と `check_sparql.py` の機械的整合検査。
+6. **公理表現の拡張** — `axiom.schema.json` に `expression`（OWL 2 構文レベル中間表現）と `axiom_type` の列挙を追加。`check_provenance.py` に BUSINESS_EVIDENCE とルール evidence_ids の突合を追加。
+7. **クロスアーティファクト検証** — `check_references.py` を新設（参照整合性の第2段ゲート）。
+8. **忠実性監査の強化** — Semantic Strengthening/Weakening・Contradiction・Coverage・Provenance Integrity・Unsupported Assumption の検査項目と findings kind を追加。
+9. **再現性** — `fingerprint.py`（成果物ハッシュ）と manifest の `observability` 追加。
+10. **ドキュメント整合** — `pipeline-orchestration/SKILL.md` の attempts 加算タイミング記述を実装（`repair_complete()` 時）に修正。
+11. **未反映（要ユーザー判断）** — OWL Reasoner（HermiT/ELK）導入は新規依存（Java必須）のため見送り。レポートでは「OWL整合性: 未検査」を明示する。

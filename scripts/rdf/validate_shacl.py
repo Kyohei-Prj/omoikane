@@ -5,6 +5,8 @@ from pathlib import Path
 from pyshacl import validate
 from rdflib import Graph, Namespace, RDF
 
+from validation_report import make_entry, write_results
+
 SH = Namespace("http://www.w3.org/ns/shacl#")
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _SHAPES = _REPO_ROOT / "ontology" / "shapes.ttl"
@@ -52,16 +54,21 @@ def _check(run_dir: Path) -> tuple[bool, list[dict]]:
     return _run_shacl(data)
 
 
-def _report_payload(iteration: int, passed: bool, violations: list) -> dict:
-    return {"iteration": iteration, "passed": passed,
-            "violations": violations, "proposed_fixes": []}
+def _entries(passed: bool, violations: list) -> list[dict]:
+    if passed:
+        return [make_entry(1, "SHACL", None, "PASSED", details={"conforms": True,
+                                                                 "violations": 0})]
+    entries = [make_entry(seq, "SHACL", violation.get("focus_node") or None, "FAILED",
+                          failure_type="SHACL_VIOLATION", details=violation)
+               for seq, violation in enumerate(violations, start=1)]
+    return entries or [make_entry(1, "SHACL", None, "FAILED",
+                                  failure_type="SHACL_VIOLATION",
+                                  details={"violations": 1})]
 
 
-def _write_report(run_dir: Path, iteration: int, passed: bool, violations: list) -> None:
-    path = run_dir / "validation" / f"iteration-{iteration:02d}" / "validation.json"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(_report_payload(iteration, passed, violations),
-                               ensure_ascii=False, indent=2), encoding="utf-8")
+def _write_results(run_dir: Path, iteration: int, passed: bool, violations: list) -> None:
+    path = run_dir / "validation" / f"iteration-{iteration:02d}" / "shacl.json"
+    write_results(path, _entries(passed, violations))
 
 
 def _summarize(violations: list) -> list[str]:
@@ -77,7 +84,7 @@ def _report(passed: bool, lines: list[str]) -> int:
 
 def _run(run_dir: Path, iteration: int) -> int:
     passed, violations = _check(run_dir)
-    _write_report(run_dir, iteration, passed, violations)
+    _write_results(run_dir, iteration, passed, violations)
     return _report(passed, _summarize(violations))
 
 

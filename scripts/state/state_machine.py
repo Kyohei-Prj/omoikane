@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from enum import StrEnum
 from pathlib import Path
 
@@ -22,6 +23,10 @@ class PipelineState(StrEnum):
 
 class InvalidTransitionError(Exception):
     pass
+
+
+# 同一 failure_id がこの回数に達したら同じ修正の再試行を打ち切り NEEDS_REVIEW へ路由する。
+REPEAT_FAILURE_LIMIT = 3
 
 
 class GateBlockedError(InvalidTransitionError):
@@ -58,14 +63,19 @@ class RunMachine:
     def approve(self) -> None:
         self._require_state(PipelineState.AWAITING_APPROVAL)
         self._set_state(PipelineState.GENERATING_CQ)
+        self.manifest["approval"] = {"status": "approved",
+                                     "approved_at": datetime.now(timezone.utc).isoformat()}
 
     def stage_complete(self) -> None:
         self._guard_progress()
         self._set_state(_next_stage_or_raise(self._state()))
 
-    def validation_failed(self) -> None:
+    def validation_failed(self, failure_id: str = None) -> None:
         self._guard_progress()
         self._require_state(PipelineState.VALIDATING)
+        if self._record_repeat_failure(failure_id):
+            self._set_state(PipelineState.NEEDS_REVIEW)
+            return
         self._route_validation_failure()
 
     def repair_complete(self) -> None:
@@ -110,6 +120,13 @@ class RunMachine:
             self._set_state(PipelineState.NEEDS_REVIEW)
             return
         self._set_state(PipelineState.REPAIRING)
+
+    def _record_repeat_failure(self, failure_id) -> bool:
+        if failure_id is None:
+            return False
+        counts = self.manifest["retry"].setdefault("failures", {})
+        counts[failure_id] = counts.get(failure_id, 0) + 1
+        return counts[failure_id] >= REPEAT_FAILURE_LIMIT
 
     def _increment_attempts(self) -> None:
         self.manifest["retry"]["attempts"] += 1

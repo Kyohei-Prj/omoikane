@@ -8,6 +8,7 @@ _REQUIRED = {"manifest": ("manifest.json",), "rules": ("rules", "rules.json"),
 _OPTIONAL = {"cqs": ("cqs", "cqs.json"), "glossary": ("terminology", "glossary.json"),
              "sparql": ("sparql", "queries.json"),
              "validation": ("validation", "final", "validation.json"),
+             "review": ("review", "review.json"),
              "fidelity": ("fidelity", "fidelity.json")}
 
 
@@ -52,12 +53,29 @@ def _counts_line(run: dict, optional: dict) -> str:
     return "- counts: " + " / ".join(f"{key} {value}" for key, value in counts.items())
 
 
+def _review_line(optional: dict) -> str:
+    review = optional["review"]
+    if review is None:
+        return "- review: なし"
+    items = review.get("items", [])
+    needs = sum(1 for item in items if item.get("status") == "NEEDS_REVIEW")
+    return f"- review: items {len(items)} / needs_review {needs}"
+
+
+def _owl_consistency_line(validation) -> str:
+    results = validation.get("results", []) if validation else []
+    if any(result["validator"] == "OWL_CONSISTENCY" for result in results):
+        return ""
+    return "- owl_consistency: 未検査（Reasoner 未導入。設計書 §8 の拡張ポイント）"
+
+
 def _summary_lines(run: dict, optional: dict) -> list[str]:
     manifest = run["manifest"]
     return [f"- run_id: {manifest['run_id']}", f"- status: {manifest['status']}",
             f"- attempts: {manifest['retry']['attempts']} / {manifest['retry']['max_attempts']}",
             _passed_line("validation", optional["validation"]),
-            _passed_line("fidelity", optional["fidelity"]), _counts_line(run, optional)]
+            _passed_line("fidelity", optional["fidelity"]), _counts_line(run, optional),
+            _review_line(optional), _owl_consistency_line(optional["validation"])]
 
 
 def _axiom_ids_for(rule_id: str, assertions: list) -> list[str]:
@@ -90,12 +108,18 @@ def _axiom_evidence_table(assertions: list) -> list[str]:
     return header + [_axiom_row(axiom) for axiom in assertions]
 
 
+def _result_line(result: dict) -> str:
+    target = result.get("target_id") or "-"
+    failure = f" ({result['failure_type']})" if result.get("failure_type") else ""
+    return f"  - [{result['validator']}] {target}: {result['status']}{failure}"
+
+
 def _validation_lines(validation) -> list[str]:
     if validation is None:
         return ["- validation: なし"]
-    violations = validation.get("violations", [])
-    lines = [f"- validation: passed={validation['passed']}, violations {len(violations)}"]
-    return lines + [f"  - {_cell(violation)}" for violation in violations]
+    results = validation.get("results", [])
+    lines = [f"- validation: passed={validation['passed']}, results {len(results)}"]
+    return lines + [_result_line(result) for result in results]
 
 
 def _fidelity_lines(fidelity) -> list[str]:
