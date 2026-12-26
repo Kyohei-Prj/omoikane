@@ -98,9 +98,15 @@ def _evidence_text(axiom: dict) -> str:
     return "; ".join(parts) or "なし"
 
 
+def _axiom_triple(axiom: dict) -> str:
+    if "subject" in axiom:
+        return f"{axiom['subject']} {axiom['predicate']} {axiom['object']}"
+    # expression 公理（基数・CustomRule）は三重項を持たないため axiom_type を表示する。
+    return f"[{axiom['axiom_type']}: expression]"
+
+
 def _axiom_row(axiom: dict) -> str:
-    triple = f"{axiom['subject']} {axiom['predicate']} {axiom['object']}"
-    return f"| {axiom['axiom_id']} | {_cell(triple)} | {_cell(_evidence_text(axiom))} |"
+    return f"| {axiom['axiom_id']} | {_cell(_axiom_triple(axiom))} | {_cell(_evidence_text(axiom))} |"
 
 
 def _axiom_evidence_table(assertions: list) -> list[str]:
