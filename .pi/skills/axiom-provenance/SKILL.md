@@ -45,7 +45,7 @@ EquivalentClasses・DisjointClasses・SubClassOf の複雑な Class Expression�
 
 - `expression` は任意フィールド。3要素で正確に表現できる公理では使わない。
 - TTL 注釈は従来どおり注釈対象の三重項（annotatedSource/Property/Target）で付ける。
-- `check_provenance.py` は AX-ID の対応と evidence の実在性を検査する。expression を持つ公理の対応は台帳と TTL 注釈の AX-ID 一致で担保する。
+- `check_provenance.py` は AX-ID の対応、TTL 注釈の annotatedSource/Property/Target と assertion の subject/predicate/object の意味的同一性（三重項で表現可能な公理）、evidence の実在性を検査する。expression を持つ公理の対応は台帳と TTL 注釈の AX-ID 一致で担保する。
 
 ## PROV-Oとの連携
 

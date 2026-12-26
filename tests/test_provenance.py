@@ -144,6 +144,36 @@ def test_orphan_ttl_annotation_exits_1(tmp_path):
     assert result.returncode == 1 and "AX-9999" in result.stderr
 
 
+SEMANTICALLY_WRONG_TTL = """@prefix ex:   <https://example.org/ontology/> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+@prefix rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
+@prefix prov: <http://www.w3.org/ns/prov#> .
+
+ex:Applicant a owl:Class .
+ex:Approver a owl:Class .
+
+ex:AX0001 a owl:Axiom ;
+    owl:annotatedSource ex:Approver ;
+    owl:annotatedProperty rdf:type ;
+    owl:annotatedTarget owl:Class ;
+    ex:axiomId "AX-0001" ;
+    prov:wasDerivedFrom ex:EV001 .
+
+ex:AX0002 a owl:Axiom ;
+    owl:annotatedSource ex:approves ;
+    owl:annotatedProperty rdf:type ;
+    owl:annotatedTarget owl:ObjectProperty ;
+    ex:axiomId "AX-0002" ;
+    prov:wasDerivedFrom ex:EV101 .
+"""
+
+
+def test_ttl_annotation_not_matching_assertion_exits_1(tmp_path):
+    result = run_cli(make_run(tmp_path, [AXIOM_1, AXIOM_2], SEMANTICALLY_WRONG_TTL))
+    assert result.returncode == 1 and "AX-0001" in result.stderr
+    assert "does not match" in result.stderr
+
+
 def test_ttl_without_owl_axiom_exits_1(tmp_path):
     result = run_cli(make_run(tmp_path, [AXIOM_1], PREFIXES_ONLY_TTL))
     assert result.returncode == 1 and "owl:Axiom" in result.stderr

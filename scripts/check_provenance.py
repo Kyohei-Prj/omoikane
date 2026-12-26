@@ -3,6 +3,8 @@ import re
 import sys
 from pathlib import Path
 
+from rdflib import Graph, OWL, RDF, URIRef
+
 from validate_artifact import collect_errors
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "rdf"))
@@ -81,10 +83,75 @@ def _correspondence_errors(assertions: list, ttl: str) -> list[str]:
     return _annotation_mismatch_errors(ledger, set(_AXIOM_ID_PATTERN.findall(ttl)))
 
 
+def _parse_ttl(ttl: str) -> Graph:
+    graph = Graph()
+    graph.parse(data=ttl, format="turtle")
+    return graph
+
+
+def _axiom_id_predicate(graph: Graph):
+    # ex:axiomId の ex: namespace は run ごとに異なるため local name で探す。
+    return next((predicate for predicate in graph.predicates()
+                 if str(predicate).endswith("axiomId")), None)
+
+
+def _resolve_curtie(graph: Graph, curtie: str):
+    prefix, _, local = curtie.partition(":")
+    for name, base in graph.namespaces():
+        if name == prefix:
+            return URIRef(str(base) + local)
+    return None
+
+
+def _annotation_for(graph: Graph, id_predicate, axiom_id: str):
+    for node in graph.subjects(RDF.type, OWL.Axiom):
+        # rdflib 7 では Literal == str が False のため文字列で比較する。
+        if str(graph.value(node, id_predicate)) == axiom_id:
+            return (graph.value(node, OWL.annotatedSource),
+                    graph.value(node, OWL.annotatedProperty),
+                    graph.value(node, OWL.annotatedTarget))
+    return None
+
+
+def _semantic_mismatch_errors(graph: Graph, assertions: list) -> list[str]:
+    id_predicate = _axiom_id_predicate(graph)
+    errors = []
+    for axiom in assertions:
+        errors += _axiom_semantic_error(graph, id_predicate, axiom)
+    return errors
+
+
+def _semantic_checkable(id_predicate, axiom: dict) -> bool:
+    # expression 公理は AX-ID 一致のみで担保する（axiom-provenance スキルの規約）。
+    return (id_predicate is not None and "expression" not in axiom
+            and {"subject", "predicate", "object"} <= axiom.keys())
+
+
+def _axiom_semantic_error(graph: Graph, id_predicate, axiom: dict) -> list[str]:
+    if not _semantic_checkable(id_predicate, axiom):
+        return []
+    annotation = _annotation_for(graph, id_predicate, axiom["axiom_id"])
+    if annotation is None:
+        return []
+    expected = tuple(_resolve_curtie(graph, axiom[key])
+                     for key in ("subject", "predicate", "object"))
+    return [] if annotation == expected else \
+        [f"{axiom['axiom_id']}: TTL annotation does not match the assertion axiom"]
+
+
+def _semantic_errors(ttl: str, assertions: list) -> list[str]:
+    try:
+        graph = _parse_ttl(ttl)
+    except Exception as exc:
+        return [f"cannot parse TTL for semantic provenance check: {exc}"]
+    return _semantic_mismatch_errors(graph, assertions)
+
+
 def _later_errors(assertions: list, ttl: str, derivable: set, rule_evidence: set) -> list[str]:
     return (_empty_evidence_errors(assertions) + _unresolved_derived_errors(assertions, derivable)
             + _business_evidence_errors(assertions, rule_evidence)
-            + _correspondence_errors(assertions, ttl))
+            + _correspondence_errors(assertions, ttl)
+            + _semantic_errors(ttl, assertions))
 
 
 def _try_load(run_dir: str):

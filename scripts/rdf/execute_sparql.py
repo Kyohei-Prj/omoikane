@@ -44,9 +44,10 @@ def _class_uri(graph: Graph, curtie: str):
 
 
 def _rows_violate_class(graph: Graph, rows: list, curtie: str) -> bool:
+    # rdflib 7 では Graph.contains と row.objects() は存在しない（FrozenBindings は辞書）。
     target = _class_uri(graph, curtie)
-    return any(not graph.contains((term, RDF.type, target))
-               for row in rows for term in row.objects())
+    return any((term, RDF.type, target) not in graph
+               for row in rows for term in row.values())
 
 
 def _assertion_error(graph: Graph, assertion: dict, result, rows: list) -> str:

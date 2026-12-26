@@ -1,7 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
-  "required": ["axiom_id", "axiom_type", "subject", "predicate", "object", "derived_from", "evidence", "generation"],
+  "required": ["axiom_id", "axiom_type", "derived_from", "evidence", "generation"],
+  "allOf": [
+    {
+      "if": { "required": ["expression"] },
+      "else": { "required": ["subject", "predicate", "object"] }
+    }
+  ],
   "properties": {
     "axiom_id": { "type": "string" },
     "axiom_type": {

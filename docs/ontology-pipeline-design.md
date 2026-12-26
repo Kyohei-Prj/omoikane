@@ -801,3 +801,13 @@ Subagent の出力を直接信用せず、Python による検証を必須とす�
 9. **再現性** — `fingerprint.py`（成果物ハッシュ）と manifest の `observability` 追加。
 10. **ドキュメント整合** — `pipeline-orchestration/SKILL.md` の attempts 加算タイミング記述を実装（`repair_complete()` 時）に修正。
 11. **未反映（要ユーザー判断）** — OWL Reasoner（HermiT/ELK）導入は新規依存（Java必須）のため見送り。レポートでは「OWL整合性: 未検査」を明示する。
+
+### 2026-12-26（設計レビュー第2弾反映：検証の信頼性修正）
+
+`docs/suggestions-from-reviewer.md` の指摘のうち、実装と照合して確認できた項目を反映した。要点:
+
+1. **SPARQL 結果検証のバグ修正** — `execute_sparql.py` の `every_result_is_instance_of` が rdflib 7 に存在しない `row.objects()` / `Graph.contains` の不存在により必ず AttributeError で落ちていた（非空結果時）。`FrozenBindings`（dict）の値と `in` 演算子で三重項存在を検査するよう修正。回帰テスト2件追加。
+2. **Provenance の公理意味照合** — `check_provenance.py` が AX-ID の正規表現照合に留まり、TTL 注釈（annotatedSource/Property/Target）と assertion の subject/predicate/object の一致を検査していなかった問題を修正。三重項で表現可能な公理は rdflib で解析し意味的同一性を検査（`expression` 公理は規約どおり AX-ID 一致のみ）。回帰テスト追加。
+3. **Axiom schema の条件付き必須化** — `axiom.schema.json` が `expression` 使用の複合公理でも subject/predicate/object を必須としており、`design-ontology.md` の指示と矛盾していた問題を `if/else` で修正（expression なければ三重項必須）。テスト追加。
+4. **OWL 意味論 Skill 拡充** — `owl-engineering` スキルに OWA・no UNA・property characteristics/disjointness/equivalence の強いコミットメント性・OWL 2 DL 範囲の注意を追記。
+5. **未反映（要ユーザー判断）** — OWL Reasoner 導入（新規依存）、CQ の Domain/Structural 2分類（schema 変更）、Evidence 引用の原文オフセット検証、Ontology Quality Gate、ゴールデンデータセット、冪等性・実行状態管理は規模・依存追加を伴うため見送り（`docs/suggestions-from-reviewer.md` §7 ロードマップ参照）。

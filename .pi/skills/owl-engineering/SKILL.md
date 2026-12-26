@@ -1,6 +1,6 @@
 ---
 name: owl-engineering
-description: OWL 2設計の共有知識（OWL 2 DL・RDF Turtle設計原則、プロパティ設計、ドメイン・レンジの推論的意味、OWLとSHACLの役割分担、階層設計、prefix hygiene、禁止事項）
+description: OWL 2設計の共有知識（OWL 2 DL・RDF Turtle設計原則、プロパティ設計、ドメイン・レンジの推論的意味、OWLとSHACLの役割分担、OWL意味論前提（OWA/UNA）、階層設計、prefix hygiene、禁止事項）
 ---
 
 # owl-engineering
@@ -24,6 +24,13 @@ description: OWL 2設計の共有知識（OWL 2 DL・RDF Turtle設計原則、�
 - データに対する入力制約・構造制約の検査には SHACL の方が適切な場合がある。
 - 役割分担: **OWL は意味的な推論・概念間の関係を表現する。SHACL はデータに対する入力制約・構造制約を表現する。**
 - domain/range はプロパティの意味を制限するconstraintであり、業務ルールまたはCQに根拠がある場合のみ追加する。制約はルールに存在する意味以上に強めない。
+
+## OWL 意味論の前提（重要）
+
+- **Open World Assumption（OWA）**: 原文に記述がないことは「成立しない」ではない。「書いていない」ことを根拠に否定・閉包制約を生成しない。逆に、データに事実が存在しないこともその否定を意味しない。
+- **一意名仮定は成り立たない（no UNA）**: 異なるURIは異なる個体とは限らない。URIの相違に依存する設計をしない。
+- Property characteristics（Functional・InverseFunctional・Transitive・Symmetric）・Disjointness・Equivalence は強い意味的コミットメント。ルールまたはCQに根拠がある場合のみ追加する（「未規定の保持」と同じ原則）。
+- 推論の決定可能性を保つため OWL 2 DL 範囲に収める。複雑な Class Expression・基数制約は表現力と決定可能性のトレードオフを意識して使う。
 
 ## 未規定の保持
 

@@ -32,6 +32,7 @@ MUTATIONS = [
     ("cq", "knowledge_scope", None),
     ("glossary", "term", 0),
     ("axiom", "axiom_id", None),
+    ("axiom", "subject", None),
     ("validation", "iteration", None),
     ("fidelity", "passed", None),
     ("manifest", "retry", None),
@@ -75,3 +76,18 @@ def test_valid_fixture_passes_schema(name):
 @pytest.mark.parametrize("name,field,index", MUTATIONS)
 def test_schema_rejects_mutated_instance(name, field, index):
     assert errors_for(name, mutated_copy(name, field, index))
+
+
+def test_axiom_with_expression_needs_no_triple_terms():
+    axiom = load_json(FIXTURE_DIR / "axiom.json")
+    for field in ("subject", "predicate", "object"):
+        del axiom[field]
+    axiom["expression"] = {"sub_class": {"type": "NamedClass", "iri": "ex:Manager"}}
+    assert errors_for("axiom", axiom) == []
+
+
+def test_axiom_without_expression_or_triple_terms_is_rejected():
+    axiom = load_json(FIXTURE_DIR / "axiom.json")
+    for field in ("subject", "predicate", "object"):
+        del axiom[field]
+    assert errors_for("axiom", axiom)

@@ -218,6 +218,20 @@ def test_execute_sparql_expected_boolean_assertion(tmp_path):
     assert result.returncode == 1 and "expected boolean" in result.stderr
 
 
+def test_execute_sparql_every_result_is_instance_of_passes(tmp_path):
+    query = {**QUERY_SELECT, "result_assertions": [{"type": "every_result_is_instance_of", "class": "owl:Class"}]}
+    run = make_sparql_run(tmp_path, [query], {"CQ-001.rq": SELECT_SPARQL})
+    result = run_execute(run)
+    assert result.returncode == 0 and result.stdout.strip() == "OK"
+
+
+def test_execute_sparql_every_result_is_instance_of_fails(tmp_path):
+    query = {**QUERY_SELECT, "result_assertions": [{"type": "every_result_is_instance_of", "class": "ex:Person"}]}
+    run = make_sparql_run(tmp_path, [query], {"CQ-001.rq": SELECT_SPARQL})
+    result = run_execute(run)
+    assert result.returncode == 1 and "not every result" in result.stderr
+
+
 def test_execute_sparql_writes_iteration_results(tmp_path):
     run = make_sparql_run(tmp_path, [QUERY_SELECT], {"CQ-001.rq": SELECT_SPARQL})
     result = run_execute(run, iteration=2)
