@@ -99,7 +99,7 @@ def _evidence_text(axiom: dict) -> str:
 
 
 def _axiom_triple(axiom: dict) -> str:
-    if "subject" in axiom:
+    if {"subject", "predicate", "object"} <= axiom.keys():
         return f"{axiom['subject']} {axiom['predicate']} {axiom['object']}"
     # expression 公理（基数・CustomRule）は三重項を持たないため axiom_type を表示する。
     return f"[{axiom['axiom_type']}: expression]"

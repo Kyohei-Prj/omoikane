@@ -3,7 +3,7 @@ import re
 import sys
 from pathlib import Path
 
-from rdflib import Graph, OWL, RDF, RDFS, URIRef
+from rdflib import Graph, Literal, OWL, RDF, RDFS, URIRef
 
 from validate_artifact import collect_errors
 
@@ -13,6 +13,8 @@ from validation_report import make_entry, split_json_flag, write_results
 _USAGE = "usage: uv run python scripts/check_provenance.py <run_dir> [--json <path>]"
 _SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schemas" / "axiom.schema.json"
 _AXIOM_ID_PATTERN = re.compile(r'ex:axiomId "([^"]+)"')
+_PLAIN_LITERAL_PATTERN = re.compile(r'^"((?:[^"\\]|\\.)*)"$')
+_TYPED_LITERAL_PATTERN = re.compile(r'^(?:"((?:[^"\\]|\\.)*)"|([^"^]+))\^\^(\S+)$')
 _CARDINALITY_FACETS = {
     "ObjectExactCardinality": (OWL.cardinality, (OWL.qualifiedCardinality,)),
     "ObjectMinCardinality": (OWL.minCardinality, (OWL.minQualifiedCardinality,)),
@@ -240,10 +242,33 @@ def _expression_ok(graph: Graph, annotation: tuple, axiom: dict):
     return _chain_ok(graph, annotation, expr) if "chain_properties" in expr else None
 
 
+def _literal_datatype(graph: Graph, token: str):
+    return _resolve_curtie(graph, token) or URIRef(token.strip("<>"))
+
+
+def _typed_literal(graph: Graph, value: str):
+    match = _TYPED_LITERAL_PATTERN.match(value)
+    if not match:
+        return None
+    lexical = json.loads(f'"{match.group(1)}"') if match.group(1) is not None else match.group(2)
+    return Literal(lexical, datatype=_literal_datatype(graph, match.group(3)))
+
+
+def _resolve_object(graph: Graph, value: object):
+    if not isinstance(value, str):
+        return None
+    typed = _typed_literal(graph, value)
+    plain = _PLAIN_LITERAL_PATTERN.match(value)
+    if typed is not None:
+        return typed
+    return Literal(json.loads(f'"{plain.group(1)}"')) if plain else _resolve_curtie(graph, value)
+
+
 def _triple_semantic_error(graph: Graph, annotation: tuple, axiom: dict) -> list[str]:
     if not {"subject", "predicate", "object"} <= axiom.keys():
         return []
-    expected = tuple(_resolve_curtie(graph, axiom[key]) for key in ("subject", "predicate", "object"))
+    expected = (_resolve_curtie(graph, axiom["subject"]), _resolve_curtie(graph, axiom["predicate"]),
+                _resolve_object(graph, axiom["object"]))
     return [] if annotation == expected else \
         [f"{axiom['axiom_id']}: TTL annotation does not match the assertion axiom"]
 
