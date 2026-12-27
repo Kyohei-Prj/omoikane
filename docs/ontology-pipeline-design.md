@@ -325,14 +325,14 @@ ex:AX0001 a owl:Axiom ;
 | `GENERATING_SPARQL` | SPARQL作成 | `VALIDATING` |
 | `VALIDATING` | SHACL・SPARQL実行 | `AUDITING_FIDELITY` または `REPAIRING` |
 | `REPAIRING` | 失敗分析・修正 | `VALIDATING` |
-| `AUDITING_FIDELITY` | 忠実性監査 | `COMPLETED` |
+| `AUDITING_FIDELITY` | 忠実性監査 | `COMPLETED` または `REPAIRING` |
 | `COMPLETED` | 最終成果物確定 | 終了 |
 | `FAILED` | 回復不能な失敗 | 終了 |
-| `NEEDS_REVIEW` | 修正上限の使い切りまたは監査失敗による人間レビューへのエスカレーション | 終了 |
+| `NEEDS_REVIEW` | 修正上限（検証・監査）の使い切りまたは路由不能な findings による人間レビューへのエスカレーション | 終了 |
 
 `AWAITING_APPROVAL` だけは、ユーザーから承認または修正指示が届くまで次に進まない。pi-subagentsの `contact_supervisor`（子→親の質問・判断要求）が、このHuman Gateの実現手段となる。
 
-状態遷移は13状態で機械的に管理する（`scripts/state/`）。振る舞いは次のとおり。`AWAITING_APPROVAL` には `approve` イベントのみ進行を許可し、**進行イベント（`stage_complete` 等の工程進行）は** `GateBlockedError` で拒否して状態を変えない。修正回数の attempts は0始まりとし、修正のたびに1増やす。attempts が5に達した後の検証失敗（6回目の失敗）では `REPAIRING` ではなく `NEEDS_REVIEW` に入る。監査失敗は自動修正ループを経由せず `NEEDS_REVIEW` に入る（監査所見を添える）。`FAILED` に入る経路は回復不能な失敗の明示的な報告のみであり、終端状態（`COMPLETED`・`FAILED`・`NEEDS_REVIEW`）からはいかなる遷移も許可しない。
+状態遷移は13状態で機械的に管理する（`scripts/state/`）。振る舞いは次のとおり。`AWAITING_APPROVAL` には `approve` イベントのみ進行を許可し、**進行イベント（`stage_complete` 等の工程進行）は** `GateBlockedError` で拒否して状態を変えない。修正回数の attempts は0始まりとし、修正のたびに1増やす。attempts が5に達した後の検証失敗（6回目の失敗）では `REPAIRING` ではなく `NEEDS_REVIEW` に入る。監査失敗は `triage_fidelity.py` のルーティング経由で `REPAIRING` に入り、修復後は `VALIDATING` を経て `AUDITING_FIDELITY` へ戻る。監査修復は上限2回（`retry.audit_attempts`・検証修復とは別予算）で、上限到達または同一 `finding_id` の3回目反復で `NEEDS_REVIEW` に入る（監査所見を添える）。`FAILED` に入る経路は回復不能な失敗の明示的な報告のみであり、終端状態（`COMPLETED`・`FAILED`・`NEEDS_REVIEW`）からはいかなる遷移も許可しない。
 
 ### 5.2 実行状態ファイル
 
@@ -350,7 +350,11 @@ ex:AX0001 a owl:Axiom ;
   },
   "retry": {
     "max_attempts": 5,
-    "attempts": 2
+    "attempts": 2,
+    "audit_attempts": 0,
+    "max_audit_attempts": 2,
+    "failures": {},
+    "context": null
   },
   "artifacts": {
     "rules": "rules/rules.json",
@@ -372,7 +376,7 @@ ex:AX0001 a owl:Axiom ;
 - 失敗原因を分析して成果物を修正した場合に1回加算。
 - 修正後に再検証。
 - 「上限5回」は検証修正ループに適用する。5回目の修正後も失敗なら `NEEDS_REVIEW` に入る（`FAILED` は回復不能な失敗を明示的に報告した場合のみ）。
-- 忠実性監査で失敗した場合も `NEEDS_REVIEW` に入り、監査所見（findings）を添える。監査の自動修正ループはv1では持たず、将来の拡張とする。
+- 忠実性監査で失敗した場合も修復ループに入るが、予算は独立する。`retry.audit_attempts` は上限2回で、修復後は `VALIDATING` を経て再監査する。上限到達または同一 `finding_id` の3回目反復で `NEEDS_REVIEW` に入り、監査所見（findings）を添える。
 
 この区別により、初回実行を修正1回目と数えてしまう問題を防ぐ。
 
@@ -811,3 +815,13 @@ Subagent の出力を直接信用せず、Python による検証を必須とす�
 3. **Axiom schema の条件付き必須化** — `axiom.schema.json` が `expression` 使用の複合公理でも subject/predicate/object を必須としており、`design-ontology.md` の指示と矛盾していた問題を `if/else` で修正（expression なければ三重項必須）。テスト追加。
 4. **OWL 意味論 Skill 拡充** — `owl-engineering` スキルに OWA・no UNA・property characteristics/disjointness/equivalence の強いコミットメント性・OWL 2 DL 範囲の注意を追記。
 5. **未反映（要ユーザー判断）** — OWL Reasoner 導入（新規依存）、CQ の Domain/Structural 2分類（schema 変更）、Evidence 引用の原文オフセット検証、Ontology Quality Gate、ゴールデンデータセット、冪等性・実行状態管理は規模・依存追加を伴うため見送り（`docs/suggestions-from-reviewer.md` §7 ロードマップ参照）。
+
+### 2026-12-27（忠実性監査修復ループ）
+
+v1 方針「監査の自動修正ループなし」（Q1）を、監査修復ループの実装に置き換えた。要点:
+
+1. **状態遷移** — `audit_failed(finding_id)` を NEEDS_REVIEW 直行から `REPAIRING` へのルーティングに変更（`retry.context=audit`）。修復後は `repair_complete()` → `VALIDATING`（公理変更に対する構造検証のセーフティネット）→ `stage_complete()` → 再監査（fresh context）。新状態は追加しない。
+2. **ルーティング** — `scripts/triage_fidelity.py` を新設。findings を kind→agent の決定論的な表で修復指示（`FIDELITY_VIOLATION`・`failure.schema.json` 適合）へ変換する。意味系 kind は ontology-engineer、`evidence_gap` は orchestrator（`check_provenance.py` での切り分け）、未知の kind は `human` 路由。
+3. **停止条件** — 監査修復上限2回（`retry.audit_attempts`・`retry.attempts` とは別予算）、同一 `finding_id` の3回目反復（`retry.failures`）、`human` 路由 → NEEDS_REVIEW。
+4. **スキーマ** — `fidelity.schema.json` の findings に `finding_id`（FID-NNN）と `affected_artifact`（必須）を追加。manifest の `retry` に `audit_attempts` / `max_audit_attempts` / `context` を追加。
+5. **不変条件** — 監査人は検出と報告のみ（独立性）。修復は §5 のプロトコル（minimal-repair・`check_repair_diff.py` ゲート・成果物全体の再生成禁止）に従う。NEEDS_REVIEW は人間裁定の escape hatch として残る。

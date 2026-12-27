@@ -52,7 +52,7 @@ description: Orchestrator ランブック（live オントロジーパイプラ�
    | DESIGNING_ONTOLOGY | ontology-engineer | design-ontology.md | rules + cqs + glossary |
    | GENERATING_SPARQL | query-engineer | generate-sparql.md | cqs（knowledge_scope 込み） + ontology_ttl |
    | REPAIRING（診断） | validation-analyst | analyze-errors.md | validation report + rules + cqs + assertions + ttl + queries |
-   | REPAIRING（修復） | **診断の `repair.agent`**（原因別ルーティング §5） | 修復指示（failure オブジェクトの repair ブロック） | 対象成果物＋invariants |
+   | REPAIRING（修復） | **診断の `repair.agent`**（原因別ルーティング §5・監査修復 §7） | 修復指示（failure オブジェクトの repair ブロック） | 対象成果物＋invariants |
    | AUDITING_FIDELITY | fidelity-auditor | audit-fidelity.md | run_id + rules + source_text + assertions + ontology_ttl |
 
 4. **返答処理**：返答を `<run>/logs/agent-reply-<stage>.txt` へ保存 → **トップレベルキー・ゲート**（契約外キーは strip＋ログ。黙って許容しない）→ `scripts/extract_reply.py` で JSON 抽出
@@ -125,17 +125,30 @@ description: Orchestrator ランブック（live オントロジーパイプラ�
   - `stage_complete()` — 通常前進（_NEXT_STAGE 経由）
   - `approve()` — AWAITING_APPROVAL → GENERATING_CQ（人間承認の通路人。manifest の `approval.status=approved` と `approved_at` を記録する。この状態から `stage_complete()` は GateBlockedError）
   - `validation_failed(failure_id=None)` — VALIDATING → REPAIRING。`failure_id` 指定時は `retry.failures[failure_id]` を加算し、3回目以上で NEEDS_REVIEW へ路由
-  - `repair_complete()` — REPAIRING → VALIDATING（**ここで `retry.attempts` を加算する**）
-  - `audit_failed()` — AUDITING_FIDELITY → NEEDS_REVIEW
+  - `repair_complete()` — REPAIRING → VALIDATING（**ここで `retry.attempts` を加算する**。`retry.context=audit` の場合は加算せず `retry.audit_attempts` を加算し context をクリアする）
+  - `audit_failed(finding_id=None)` — AUDITING_FIDELITY → REPAIRING（`retry.context=audit`）。`retry.audit_attempts` が `max_audit_attempts`（2）到達または同一 finding_id の3回目以上で NEEDS_REVIEW へ路由（§7）
   - `fail_unrecoverable()` — → FAILED
   - `save(path)` — manifest 永続化
 - AWAITING_APPROVAL は計画内の唯一の人間ゲート：Review Triage（§3）の NEEDS_REVIEW 項目を提示 → ユーザー承認 → `approve()` ＋承認記録を `logs/approval.txt` へ
 
-## 7. 監査と NEEDS_REVIEW（AUDITING_FIDELITY）
+## 7. 監査と監査修復ループ（AUDITING_FIDELITY ↔ REPAIRING）
 
-- fidelity-auditor は **fresh context** で実行 → `fidelity/fidelity.json`（`{passed, findings}`）
-- `passed=true` → `stage_complete()` → COMPLETED／`passed=false` → `audit_failed()` → NEEDS_REVIEW
-- **v1 に自動監査修復ループなし（Q1）**：NEEDS_REVIEW では findings と選択肢（(a) 文書化済み限界として受容・クローズ／(b) 修復スライスを指示）を提示してユーザー裁定を待ち、`logs/needs-review-resolution.txt` に記録
+- fidelity-auditor は **fresh context** で実行 → `fidelity/fidelity.json`（`{passed, findings}`。各 finding は `finding_id`（FID-NNN）と `affected_artifact` を持つ）
+- `passed=true` → `stage_complete()` → COMPLETED
+- `passed=false` → 監査修復ループ：
+  1. `uv run python scripts/triage_fidelity.py <run> <NN>` — findings を kind→agent の決定論的な表で修復指示へルーティング → `fidelity/repair-<NN>/failures.json`（`FIDELITY_VIOLATION`・`failure.schema.json` 適合）。表にない kind は `human` 路由
+
+     | finding kind | 修復担当 |
+     |---|---|
+     | 意味系（missing_rule / missing_exception / coverage_gap / semantic_* / unsupported_* / over_generalization / contradiction） | ontology-engineer |
+     | `evidence_gap` | orchestrator（`check_provenance.py` で切り分け） |
+     | 未知の kind | human（NEEDS_REVIEW へ） |
+
+  2. `audit_failed(finding_id)` → REPAIRING（`retry.context=audit`）
+  3. §5 と同じ修復プロトコル：`repair.agent` へ repair ブロックをインライン化・`minimal-repair` 準拠・成果物全体の再生成禁止 → `check_repair_diff.py` の差分検査ゲート
+  4. `repair_complete()` → VALIDATING（公理変更に対する構造検証のセーフティネットとして再実行）→ `stage_complete()` → 再監査（fresh context）
+- 停止条件：監査修復上限2回（`retry.audit_attempts`・検証修復の `retry.attempts` とは別予算）、同一 `finding_id` の3回目反復（`retry.failures`）、`human` 路由 → いずれも NEEDS_REVIEW
+- NEEDS_REVIEW では findings と選択肢（(a) 文書化済み限界として受容・クローズ／(b) 修復スライスを指示）を提示してユーザー裁定を待ち、`logs/needs-review-resolution.txt` に記録
 - admin closure：状態機械に close 遷移なし → manifest は NEEDS_REVIEW のまま据え置き、`report.md` は生成されたまま（手動編集しない）
 
 ## 8. 報告と再現性
@@ -148,5 +161,5 @@ description: Orchestrator ランブック（live オントロジーパイプラ�
 
 - AWAITING_APPROVAL：ユーザー承認を待つ
 - NEEDS_REVIEW：ユーザー裁定を待つ
-- schema 検証失敗・ゲート証拠の欠落・attempts 上限超過・同一 failure_id の反復上限：停止して報告
+- schema 検証失敗・ゲート証拠の欠落・attempts 上限超過（検証 `retry.attempts`・監査 `retry.audit_attempts`）・同一 failure_id / finding_id の反復上限：停止して報告
 - push / merge / PR / branch 削除は常にユーザーのみ

@@ -13,7 +13,7 @@ Orchestrator エントリポイント：業務文書でオントロジー作成�
 
 1. Run 初期化（ディレクトリ一式＋manifest＋初回バックアップ）
 2. 取り込み（extract_docx / extract_pdf → normalize_text → source-normalized.txt）
-3. 段階ループ：rule-analyst →（Review Triage：`review_triage.py` で確認項目を選別 → 人間ゲート：`approve()`＋`review/review.json` への裁定記録）→ cq-designer → ontology-engineer（用語）→ ontology-engineer（オントロジー設計＋provenance ゲート）→ query-engineer（`knowledge_scope` でABox CQを除外＋parse_turtle / check_sparql ゲート）→ 検証（validate_shacl / execute_sparql → `collect_validation.py` で統合。失敗時は analyze-errors で診断 → 原因別にルーティング → 最小パッチ修復 → `check_repair_diff.py` で差分検査）→ fidelity-auditor（fresh context）
+3. 段階ループ：rule-analyst →（Review Triage：`review_triage.py` で確認項目を選別 → 人間ゲート：`approve()`＋`review/review.json` への裁定記録）→ cq-designer → ontology-engineer（用語）→ ontology-engineer（オントロジー設計＋provenance ゲート）→ query-engineer（`knowledge_scope` でABox CQを除外＋parse_turtle / check_sparql ゲート）→ 検証（validate_shacl / execute_sparql → `collect_validation.py` で統合。失敗時は analyze-errors で診断 → 原因別にルーティング → 最小パッチ修復 → `check_repair_diff.py` で差分検査）→ fidelity-auditor（fresh context。失敗時は `triage_fidelity.py` で修復指示へルーティング → 最小パッチ修復 → `check_repair_diff.py` 差分検査 → VALIDATING 再検証 → 再監査）
 4. 報告（fingerprint.py → generate_report.py → report/report.md）
 
 各工程で：prompt 本文＋インライン入力を task packet にして subagent 起動 → 返答を `logs/agent-reply-<stage>.txt` 保存 → トップレベルキー・ゲート → schema 検証（exit 0 ゲート）→ 状態遷移（`scripts/state/state_machine.py`）→ artifacts 記録 → 証拠を `logs/` へ tee。
@@ -22,7 +22,7 @@ Orchestrator エントリポイント：業務文書でオントロジー作成�
 
 - Review Triage（AWAITING_APPROVAL）：NEEDS_REVIEW 項目の判断質問を提示してユーザー承認を待つ
 - NEEDS_REVIEW：findings・diagnosis（UNKNOWN / MULTIPLE_CAUSES）と選択肢（受容 / 修復指示）を提示して裁定を待つ
-- schema 検証失敗・ゲート証拠欠落・attempts 上限超過・同一 failure_id の反復（3回目）：停止して報告
+- schema 検証失敗・ゲート証拠欠落・attempts 上限超過（検証 `retry.attempts`・監査 `retry.audit_attempts` 上限2回）・同一 failure_id / finding_id の反復（3回目）：停止して報告
 
 ## 制約
 

@@ -11,7 +11,8 @@ _INITIAL_MANIFEST = {
     "status": "INGESTING",
     "current_stage": "ingest",
     "approval": {"status": "pending"},
-    "retry": {"max_attempts": 5, "attempts": 0, "failures": {}},
+    "retry": {"max_attempts": 5, "attempts": 0, "audit_attempts": 0,
+              "max_audit_attempts": 2, "failures": {}, "context": None},
     "artifacts": {},
     "last_error": None,
 }

@@ -38,9 +38,19 @@
         "max_attempts": { "type": "integer" },
         "attempts": { "type": "integer" },
         "failures": {
-          "description": "failure_id ごとの再試行回数。同一失敗の反復による無駄な修正を防ぐ停止条件に使う",
+          "description": "failure_id / finding_id ごとの再試行回数。同一失敗の反復による無駄な修正を防ぐ停止条件に使う",
           "type": "object",
           "additionalProperties": { "type": "integer" }
+        },
+        "audit_attempts": {
+          "description": "監査修復ループの試行回数（retry.attempts とは別予算）",
+          "type": "integer"
+        },
+        "max_audit_attempts": { "type": "integer" },
+        "context": {
+          "description": "REPAIRING への遷移元。repair_complete が加算するカウンターをここで決定する",
+          "type": ["string", "null"],
+          "enum": ["validation", "audit", null]
         }
       }
     },

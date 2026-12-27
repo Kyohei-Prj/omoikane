@@ -81,13 +81,17 @@ class RunMachine:
     def repair_complete(self) -> None:
         self._guard_progress()
         self._require_state(PipelineState.REPAIRING)
-        self._increment_attempts()
+        self._increment_matching_attempts()
+        self.manifest["retry"]["context"] = None
         self._set_state(PipelineState.VALIDATING)
 
-    def audit_failed(self) -> None:
+    def audit_failed(self, finding_id: str = None) -> None:
         self._guard_progress()
         self._require_state(PipelineState.AUDITING_FIDELITY)
-        self._set_state(PipelineState.NEEDS_REVIEW)
+        if self._record_repeat_failure(finding_id):
+            self._set_state(PipelineState.NEEDS_REVIEW)
+            return
+        self._route_audit_failure()
 
     def fail_unrecoverable(self) -> None:
         self._reject_if_terminal()
@@ -119,6 +123,16 @@ class RunMachine:
         if self._attempts() >= self._max_attempts():
             self._set_state(PipelineState.NEEDS_REVIEW)
             return
+        self._enter_repairing("validation")
+
+    def _route_audit_failure(self) -> None:
+        if self._audit_attempts() >= self._max_audit_attempts():
+            self._set_state(PipelineState.NEEDS_REVIEW)
+            return
+        self._enter_repairing("audit")
+
+    def _enter_repairing(self, context: str) -> None:
+        self.manifest["retry"]["context"] = context
         self._set_state(PipelineState.REPAIRING)
 
     def _record_repeat_failure(self, failure_id) -> bool:
@@ -128,8 +142,18 @@ class RunMachine:
         counts[failure_id] = counts.get(failure_id, 0) + 1
         return counts[failure_id] >= REPEAT_FAILURE_LIMIT
 
-    def _increment_attempts(self) -> None:
-        self.manifest["retry"]["attempts"] += 1
+    def _increment_matching_attempts(self) -> None:
+        retry = self.manifest["retry"]
+        if retry.get("context") == "audit":
+            retry["audit_attempts"] = retry.get("audit_attempts", 0) + 1
+        else:
+            retry["attempts"] += 1
+
+    def _audit_attempts(self) -> int:
+        return self.manifest["retry"].get("audit_attempts", 0)
+
+    def _max_audit_attempts(self) -> int:
+        return self.manifest["retry"].get("max_audit_attempts", 2)
 
     def _attempts(self) -> int:
         return self.manifest["retry"]["attempts"]

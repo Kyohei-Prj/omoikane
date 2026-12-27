@@ -54,6 +54,8 @@ description: 意味的忠実性の共有知識（3点照合の意味、過剰一
 
 欠落が見つかった場で作成して監査を通すことはしない。監査人の責務は検出と報告であり、修正ではない。欠落は findings として表面化し、対応は Orchestrator・ユーザーが判断する。
 
+各 finding は `finding_id`（FID-NNN）と `affected_artifact`（修復対象の成果物）を持つ。Orchestrator はこれらを使って修復ルーティング（`scripts/triage_fidelity.py`）を行うが、監査人自身が修復を行うことはない。
+
 ## findings の kind 使い分け指針
 
 `kind` は自由文字列だが、次の区別を用いる指引とする。

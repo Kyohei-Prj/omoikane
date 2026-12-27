@@ -67,9 +67,9 @@ def exhaust_repairs_then_fail(machine):
     machine.validation_failed()
 
 
-def fail_fidelity_audit(machine):
+def reach_auditing(machine):
+    reach_validating(machine)
     machine.stage_complete()
-    machine.audit_failed()
 
 
 def assert_rejected(machine, event):
@@ -122,11 +122,66 @@ def test_five_repairs_then_sixth_failure_needs_review():
     assert (machine.manifest["status"], machine.manifest["retry"]["attempts"]) == ("NEEDS_REVIEW", 5)
 
 
-def test_audit_failure_needs_review():
+def test_audit_failure_routes_to_repairing_with_audit_context():
+    machine = new_machine()
+    reach_auditing(machine)
+    machine.audit_failed()
+    assert (machine.manifest["status"], machine.manifest["retry"]["context"]) == ("REPAIRING", "audit")
+
+
+def test_audit_repair_counts_audit_attempts_not_validation_attempts():
+    machine = new_machine()
+    reach_auditing(machine)
+    machine.audit_failed()
+    machine.repair_complete()
+    retry = machine.manifest["retry"]
+    assert (machine.manifest["status"], retry["audit_attempts"], retry["attempts"], retry["context"]) == (
+        "VALIDATING", 1, 0, None)
+
+
+def test_validation_repair_does_not_consume_audit_attempts():
     machine = new_machine()
     reach_validating(machine)
-    fail_fidelity_audit(machine)
+    machine.validation_failed("FAIL-001")
+    machine.repair_complete()
+    assert machine.manifest["retry"]["audit_attempts"] == 0
+
+
+def test_two_audit_repairs_then_third_failure_needs_review():
+    machine = new_machine()
+    reach_auditing(machine)
+    machine.audit_failed()
+    machine.repair_complete()
+    machine.stage_complete()
+    machine.audit_failed()
+    machine.repair_complete()
+    machine.stage_complete()
+    machine.audit_failed()
+    assert (machine.manifest["status"], machine.manifest["retry"]["audit_attempts"]) == ("NEEDS_REVIEW", 2)
+
+
+def test_same_finding_repeated_three_times_needs_review():
+    machine = new_machine()
+    reach_auditing(machine)
+    machine.audit_failed("FID-001")
+    machine.repair_complete()
+    machine.stage_complete()
+    machine.audit_failed("FID-001")
+    machine.repair_complete()
+    machine.stage_complete()
+    machine.audit_failed("FID-001")
     assert machine.manifest["status"] == "NEEDS_REVIEW"
+
+
+def test_audit_repair_attempt_counts_round_trip(tmp_path):
+    machine = new_machine()
+    reach_auditing(machine)
+    machine.audit_failed("FID-001")
+    machine.repair_complete()
+    machine.save(tmp_path / "manifest.json")
+    reloaded = load_manifest(tmp_path / "manifest.json")
+    assert reloaded["retry"]["audit_attempts"] == 1
+    assert reloaded["retry"]["failures"] == {"FID-001": 1}
 
 
 def test_fail_unrecoverable_from_gate_is_abort_not_progress():

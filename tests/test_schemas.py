@@ -78,6 +78,19 @@ def test_schema_rejects_mutated_instance(name, field, index):
     assert errors_for(name, mutated_copy(name, field, index))
 
 
+def test_fidelity_finding_requires_finding_id_and_affected_artifact():
+    for field in ("finding_id", "affected_artifact"):
+        instance = load_json(FIXTURE_DIR / "fidelity.json")
+        del instance["findings"][0][field]
+        assert errors_for("fidelity", instance), field
+
+
+def test_fidelity_finding_id_must_match_pattern():
+    instance = load_json(FIXTURE_DIR / "fidelity.json")
+    instance["findings"][0]["finding_id"] = "F-1"
+    assert errors_for("fidelity", instance)
+
+
 def test_axiom_with_expression_needs_no_triple_terms():
     axiom = load_json(FIXTURE_DIR / "axiom.json")
     for field in ("subject", "predicate", "object"):

@@ -8,10 +8,26 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["kind", "detail"],
+        "required": ["finding_id", "kind", "detail", "affected_artifact"],
         "properties": {
+          "finding_id": {
+            "description": "FID- + 3桁。監査修復ループの反復追跡（retry.failures）に使う",
+            "type": "string",
+            "pattern": "^FID-[0-9]{3}$"
+          },
           "kind": { "type": "string" },
-          "detail": { "type": "string" }
+          "detail": { "type": "string" },
+          "affected_artifact": {
+            "description": "修復ルーティングの対象。finding が発生している成果物を種別とIDで指す",
+            "required": ["type", "id"],
+            "properties": {
+              "type": {
+                "enum": ["RULE", "CQ", "GLOSSARY_TERM", "AXIOM", "SPARQL_QUERY", "SHACL_SHAPE", "ONTOLOGY_TTL", "VALIDATION_SCRIPT"]
+              },
+              "id": { "type": "string" },
+              "file": { "type": ["string", "null"] }
+            }
+          }
         }
       }
     }

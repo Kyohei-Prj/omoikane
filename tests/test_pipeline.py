@@ -36,7 +36,9 @@ ex:AX0001 a owl:Axiom ;
 """
 FIDELITY_PASS = {"passed": True, "findings": []}
 FIDELITY_FAIL = {"passed": False, "findings": [
-    {"kind": "missing_exception", "detail": f"「{JAPANESE_LINES[1]}」の例外条件が公理で表現されていない。"}]}
+    {"finding_id": "FID-001", "kind": "missing_exception",
+     "detail": f"「{JAPANESE_LINES[1]}」の例外条件が公理で表現されていない。",
+     "affected_artifact": {"type": "RULE", "id": "BR-001"}}]}
 
 
 def _run(script: str, *args: str) -> subprocess.CompletedProcess:
@@ -118,10 +120,19 @@ def test_e2e_ingest_to_completed_report(tmp_path):
         assert expected in report
 
 
-def test_e2e_audit_failure_routes_to_needs_review(tmp_path):
+def _exhaust_audit_repairs(machine: RunMachine) -> None:
+    for _ in range(2):
+        machine.repair_complete()
+        machine.stage_complete()
+        machine.audit_failed("FID-001")
+
+
+def test_e2e_audit_failure_loops_through_repair_then_needs_review_at_cap(tmp_path):
     _write_artifacts(tmp_path)
     machine = _machine_at(tmp_path, PipelineState.AUDITING_FIDELITY)
-    machine.audit_failed()
+    machine.audit_failed("FID-001")
+    assert machine.manifest["status"] == PipelineState.REPAIRING
+    _exhaust_audit_repairs(machine)
     machine.save(tmp_path / "manifest.json")
     assert machine.manifest["status"] == PipelineState.NEEDS_REVIEW
     _write(tmp_path / "fidelity" / "fidelity.json", FIDELITY_FAIL)
@@ -129,6 +140,16 @@ def test_e2e_audit_failure_routes_to_needs_review(tmp_path):
     assert (result.returncode, result.stdout.strip()) == (0, "OK")
     report = _report_of(tmp_path)
     assert "NEEDS_REVIEW" in report and "[missing_exception]" in report
+
+
+def test_e2e_audit_failure_triages_to_routable_repair_plan(tmp_path):
+    _write(tmp_path / "fidelity" / "fidelity.json", FIDELITY_FAIL)
+    result = _run("triage_fidelity.py", str(tmp_path), "01")
+    assert result.returncode == 0 and result.stdout.strip().endswith("OK")
+    plan = json.loads((tmp_path / "fidelity" / "repair-01" / "failures.json").read_text(encoding="utf-8"))
+    failure = plan["failures"][0]
+    assert failure["failure_type"] == "FIDELITY_VIOLATION"
+    assert failure["repair"]["agent"] == "ontology-engineer"
 
 
 def test_e2e_missing_docx_halts_ingest(tmp_path):

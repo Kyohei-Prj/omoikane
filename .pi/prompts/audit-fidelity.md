@@ -31,9 +31,14 @@
 
 ## 返答契約
 
-正しく1つのJSONオブジェクト `{"passed": <bool>, "findings": [{"kind": "...", "detail": "..."}]}` のみを返答し、他は一切書かない（`schemas/fidelity.schema.json` 適合）。
+正しく1つのJSONオブジェクト `{"passed": <bool>, "findings": [{"finding_id": "FID-NNN", "kind": "...", "detail": "...", "affected_artifact": {"type": "...", "id": "..."}}]}` のみを返答し、他は一切書かない（`schemas/fidelity.schema.json` 適合）。
 `kind` は自由文字列だが、`fidelity-audit` スキルの kind 使い分け指針（`missing_rule` / `unsupported_axiom` / `missing_exception` / `over_generalization` / `evidence_gap` / `semantic_strengthening` / `semantic_weakening` / `contradiction` / `coverage_gap` / `unsupported_assumption`）を用いる。`detail` には該当する識別子（`axiom_id` / `rule_id`）と引用テキストを明示する。
+`finding_id` は `FID-` + 3桁の連番（FID-001, …）で finding ごとに一意。Orchestrator の修復ルーティング（`scripts/triage_fidelity.py`）と反復追跡に使う。`affected_artifact` は finding の修正対象となる成果物を `{type, id}` で指す（type は `failure.schema.json` の `affected_artifact.type` と同じ enum）。複数成果物に関わる場合は主となるものを指し、他は `detail` に記載する。
 
 ## 成果物の扱い
 
-エージェント自身はファイルを書かない。Orchestrator が返答を `fidelity/fidelity.json` として永続化し、`scripts/validate_artifact.py` と `schemas/fidelity.schema.json` で検証する。`passed` が真なら状態遷移は `COMPLETED` へ、偽なら `NEEDS_REVIEW` に入る（findings を添える）。監査の自動修正ループは持たない。
+エージェント自身はファイルを書かない。Orchestrator が返答を `fidelity/fidelity.json` として永続化し、`scripts/validate_artifact.py` と `schemas/fidelity.schema.json` で検証する。`passed` が真なら状態遷移は `COMPLETED` へ。
+
+`passed` が偽の場合の監査修復ループ（Orchestrator が実施）: `scripts/triage_fidelity.py <run> <NN>` が findings を修復指示（`fidelity/repair-<NN>/failures.json`、`FIDELITY_VIOLATION`）へルーティング → 該当エージェントが `minimal-repair` に従い patch 単位で修正 → `check_repair_diff.py` の差分検査ゲート → `repair_complete()` → `VALIDATING` で再検証 → 再監査（fresh context）。停止条件: 監査修復上限（`retry.audit_attempts`・上限2回）、同一 `finding_id` の3回目反復、路由表にない kind（`human` 路由）。いずれも `NEEDS_REVIEW` に入り findings を添える。
+
+監査人自身の責務は検出と報告であり、修復はしない。
