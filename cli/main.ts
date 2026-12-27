@@ -252,6 +252,7 @@ async function handleAudit(ctx: PipelineCtx): Promise<number | null> {
     await recordArtifacts(ctx, def.artifacts);
     return null;
   }
+  await recordArtifacts(ctx, def.artifacts);
   return handleAuditFailure(ctx, reply);
 }
 

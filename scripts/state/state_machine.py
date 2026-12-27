@@ -115,6 +115,7 @@ class RunMachine:
 
     def request_review(self) -> None:
         self._reject_if_terminal()
+        self.manifest["retry"]["context"] = None
         self._set_state(PipelineState.NEEDS_REVIEW)
 
     def save(self, path: Path) -> None:
