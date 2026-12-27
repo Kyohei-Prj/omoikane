@@ -159,3 +159,23 @@ def test_check_sparql_json_flag_writes_entries(tmp_path):
     assert result.returncode == 0
     entries = json.loads(out.read_text(encoding="utf-8"))
     assert {entry["validator"] for entry in entries} == {"SPARQL_SYNTAX", "CQ_COVERAGE"}
+
+
+def test_broken_sparql_json_flag_writes_failed_entry(tmp_path):
+    out = tmp_path / "results.json"
+    run = make_run(tmp_path, [QUERY_1, QUERY_2], rq_files={**RQ_FILES, "CQ-001.rq": BROKEN_SPARQL})
+    command = [sys.executable, "scripts/rdf/check_sparql.py", str(run), "--json", str(out)]
+    result = subprocess.run(command, cwd=REPO_ROOT, capture_output=True, text=True)
+    entries = json.loads(out.read_text(encoding="utf-8"))
+    assert result.returncode == 1
+    assert any(e["validator"] == "SPARQL_SYNTAX" and e["status"] == "FAILED" for e in entries)
+
+
+def test_unloadable_artifacts_json_flag_writes_failed_entry(tmp_path):
+    out = tmp_path / "results.json"
+    command = [sys.executable, "scripts/rdf/check_sparql.py", str(tmp_path / "absent"), "--json", str(out)]
+    result = subprocess.run(command, cwd=REPO_ROOT, capture_output=True, text=True)
+    entries = json.loads(out.read_text(encoding="utf-8"))
+    assert result.returncode == 1
+    assert len(entries) == 1 and entries[0]["validator"] == "SPARQL_SYNTAX"
+    assert entries[0]["status"] == "FAILED"

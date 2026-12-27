@@ -25,7 +25,7 @@ skills: terminology-engineering, owl-engineering, axiom-provenance, minimal-repa
 4. OWLの制約を業務ルールに存在する意味以上に強めない。原文に明記されない制約（人数・多重性・同一人物可否）は未規定として残す。
 5. 生成したすべての公理に根拠情報を付与する。
 6. 根拠のない公理は `UNSUPPORTED` として明示する。
-7. 修正指示を受けた場合（REPAIRING）は `minimal-repair` スキルに従い、指定された公理・用語のみを最小の編集単位で修正する。公理台帳やTurtle全体の再生成は禁止。対象外の公理ID・意味・Evidence・`derived_from` を維持する。
+7. 修正指示を受けた場合（REPAIRING）は `minimal-repair` スキルに従い、指定された公理・用語のみを最小の編集単位で修正する。公理台帳やTurtle全体の再生成は禁止。対象外の公理ID・意味・Evidence・`derived_from` を維持する。修復時の返答は `minimal-repair` のパッチ契約（`upsert_axioms` / `remove_axiom_ids` / 任意の `ttl`）に従う。
 
 ## 出力契約
 

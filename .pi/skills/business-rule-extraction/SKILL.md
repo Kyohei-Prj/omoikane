@@ -18,6 +18,7 @@ description: ルール構造・抽出原則の共有知識（rule.schema.json �
 | `evidence_ids` | 根拠原文の `EV-NNN` 参照（必ず1つ以上） |
 | `confidence` | 抽出の確信度（0〜1）。補助情報であり、Evidenceの検査結果と組み合わせる |
 | `classification` | `CONFIRMED`（原文から明確）/ `AMBIGUOUS`（複数解釈）/ `INFERRED`（原文にない設計上必要な推論） |
+| `scope_statement` | 適用範囲・対象外の宣言なら `true`（通常の業務ルールとしてモデリング対象にしない）。省略時は宣言ではない |
 | `ambiguities` | 構造化曖昧性の配列（該当なしは空配列） |
 
 ## 曖昧性の構造（ambiguity オブジェクト）
@@ -42,6 +43,11 @@ description: ルール構造・抽出原則の共有知識（rule.schema.json �
 
 ユーザに判断させなくてよい事項を、明示的に「未規定」として保持する。
 人数が明記されていない場合、勝手に1人に限定する制約（`owl:FunctionalProperty` 等）を設定せず、制約を付与しない選択肢が残るように `resolution: null` のまま記録する。
+
+## 範囲宣言（`scope_statement`）
+
+- 適用範囲の宣言（「本ルールは〜に適用する」等）と対象外の宣言（「〜は対象外とする」等）は、通常の業務ルールとしてモデリングせず `scope_statement: true` を付ける。
+- `scope_statement: true` のルールも `BR-NNN`・根拠原文（`evidence_ids`）・分類（`classification`）を持ち、承認ゲートで確認できるようにする。CQ・公理の対象にはしない。
 
 ## 分解の原則
 

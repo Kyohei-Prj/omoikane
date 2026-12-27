@@ -27,6 +27,10 @@
 `owl:FunctionalProperty` や基数制約を安易に追加せず、**制約を付与しない（未規定として保持する）** こと。
 設計判断として制約を入れる場合は `ONTOLOGY_DESIGN` の根拠を付け、判断の内容を citation に明示する。
 
+## 範囲宣言（`scope_statement`）の扱い
+
+`scope_statement: true` のルール（適用範囲・対象外の宣言）には公理を要求しない。範囲・対象外を表すクラス（ScopeOfApplicability・ExcludedTopics 等）を捏造しない。
+
 ## ドメイン・レンジの注意（重要）
 
 OWL の domain/range はデータベースの外部キー制約とは異なる。

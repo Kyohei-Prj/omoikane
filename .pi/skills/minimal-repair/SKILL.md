@@ -43,3 +43,10 @@ description: 修正の最小性・不変条件・回帰検証の共通ポリシ�
 
 - 同一公理の表記修正なら AX-ID を維持する。
 - 意味的に異なる公理になった場合は、新しいAX-IDを発行して変更履歴を残す（旧IDを流用しない）。 Orchestrator が差分検査で対象外IDの消失を報告する。
+
+## 公理・オントロジー修復の返答契約
+
+- 公理（ontology/axiom）修復の返答はパッチJSONのみとする。`{"upsert_axioms": [<完全な公理オブジェクト>], "remove_axiom_ids": [<AX-NNNN>], "ttl": "<置換用Turtle全文（任意）>"}`。
+- `upsert_axioms` は追加・置換する公理、`remove_axiom_ids` は削除する公理ID。TTLを変更しない場合は `ttl` キー自体を省く（`ttl` がある場合のみ全文置換として適用される）。
+- Orchestrator が `scripts/apply_repair.py` で台帳へマージする（置換は位置維持、新規IDは末尾追加）。台帳全体を返答すること、および `ttl` キーなしにTTL全文を返すことはこの契約違反である。
+- 小さな成果物（SPARQLクエリ・CQ・用語・ルール）の修復は従来どおり通常の成果物形式で返す。

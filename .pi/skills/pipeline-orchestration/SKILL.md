@@ -11,7 +11,7 @@ description: Orchestrator ランブック（live オントロジーパイプラ�
 
 - `uv sync` 済み（依存：rdflib / pyshacl / python-docx / pypdf / jsonschema / pytest）
 - pi + pi-subagents が利用可能（live 実行用。機械的検証のみなら `uv run pytest tests/test_pipeline.py` で足りる）
-- 入力文書：TXT / DOCX / PDF（OCR は非_goal）。実行中ネットワークアクセスなし（D11）
+- 入力文書：TXT / DOCX / PDF / Markdown（MD はプレーンテキスト扱い。OCR は非_goal）。実行中ネットワークアクセスなし（D11）
 - 成果物は `workspace/runs/{run_id}/` 配下にのみ保存（git-ignored）
 
 ## 1. Run 初期化（INGESTING）
@@ -23,7 +23,7 @@ description: Orchestrator ランブック（live オントロジーパイプラ�
 
 ## 2. 取り込み（INGESTING → EXTRACTING_RULES）
 
-- DOCX：`uv run python scripts/ingest/extract_docx.py <doc> <run>/source.txt`／PDF：`extract_pdf.py`／TXT：そのまま使用
+- DOCX：`uv run python scripts/ingest/extract_docx.py <doc> <run>/source.txt`／PDF：`extract_pdf.py`／TXT・Markdown（MD）：そのまま使用（MD はプレーンテキストとして扱う）
 - 正規化（全工程共通入力）：`uv run python scripts/ingest/normalize_text.py <run>/source.txt <run>/source-normalized.txt`
 - `RunMachine(m).stage_complete()` → `m.save()`（EXTRACTING_RULES）
 
@@ -37,6 +37,7 @@ description: Orchestrator ランブック（live オントロジーパイプラ�
 4. 裁定の記録: 各項目の `resolution`（解釈の裁定）と `resolution_status`（RESOLVED / UNSPECIFIED）を `review/review.json` に書き戻す。ユーザーが制約を設けない判断をした場合は `"UNSPECIFIED"`（下流は制約を付与しない）
 5. `RunMachine(m).approve()` → `m.save()`（GENERATING_CQ）。承認記録は `logs/approval.txt` へ
 6. `rules/rules.json` の各 `ambiguities.resolution` も裁定結果で埋める（下流エージェントが参照できる状態にする）
+7. ヘッドレス実行（プロキシ承認）: 起動プロンプトでオペレーターが事前にプロキシ承認を明示した場合に限り、各項目の `resolution` と `resolution_status` を `UNSPECIFIED` として記録し、`logs/approval.txt` に承認記録を残す。この指示がない場合は代理承認を捏造せず、人間ゲートで停止する
 
 ## 4. 段階ループ（全工程共通プロトコル）
 
@@ -55,7 +56,7 @@ description: Orchestrator ランブック（live オントロジーパイプラ�
    | REPAIRING（修復） | **診断の `repair.agent`**（原因別ルーティング §5・監査修復 §7） | 修復指示（failure オブジェクトの repair ブロック） | 対象成果物＋invariants |
    | AUDITING_FIDELITY | fidelity-auditor | audit-fidelity.md | run_id + rules + source_text + assertions + ontology_ttl |
 
-4. **返答処理**：返答を `<run>/logs/agent-reply-<stage>.txt` へ保存 → **トップレベルキー・ゲート**（契約外キーは strip＋ログ。黙って許容しない）→ `scripts/extract_reply.py` で JSON 抽出
+4. **返答処理**：返答を `<run>/logs/agent-reply-<stage>.txt` へ保存 → **トップレベルキー・ゲート**（契約外キーは strip＋ログ。黙って許容しない）→ `scripts/extract_reply.py` で JSON 抽出。コードフェンスで包まれた返答は JSON-only 契約違反であり、`scripts/extract_reply.py` でフェンスを剥がして `logs/fence-stripped-<stage>.txt` に記録してから処理する（黙って許容しない）
 5. **schema 検証（ゲート）**：`uv run python scripts/validate_artifact.py schemas/<x>.schema.json <instance>` — exit 0 必須。出力は `logs/validate-<stage>.txt` へ tee
 6. **工程別ゲート**：DESIGNING_ONTOLOGY → `scripts/check_provenance.py`／GENERATING_SPARQL → `scripts/rdf/parse_turtle.py` ＋ `check_sparql.py`（knowledge_scope 整合を含む）／VALIDATING → §5
 7. **遷移＋保存**：`RunMachine(m).<method>()` → `m.save(<run>/manifest.json)`（API は §6）
@@ -75,7 +76,7 @@ description: Orchestrator ランブック（live オントロジーパイプラ�
 
 1. `scripts/rdf/validate_shacl.py <run> <NN>` — SHACL（`validation/iteration-<NN>/shacl.json`）
 2. `scripts/rdf/execute_sparql.py <run> <NN>` — SPARQL実行＋期待結果アサーション（`sparql.json`）
-3. 必要に応じ `parse_turtle.py --json` / `check_sparql.py --json` / `check_provenance.py --json`
+3. 毎イテレーション必須: `scripts/rdf/parse_turtle.py --json` / `scripts/rdf/check_sparql.py --json` / `scripts/check_provenance.py --json` を `validation/iteration-<NN>/` 配下に出力する（`validate_shacl.py`・`execute_sparql.py` と並べて `collect_validation.py` の前に実行する。`check_sparql.py --json` は常に `--json` ファイルを書き出す）
 4. `scripts/reporting/collect_validation.py <run> <NN> [--final]` — `validation/iteration-<NN>/validation.json` を生成（成功時のみ `validation/final/` へ snapshot）
 
 **OWL 論理整合性は未検査**（Reasoner 未導入。依存追加はユーザー承認が必要 — 設計書 §8 の拡張ポイント）。レポートでは「RDF構文妥当 / SHACL適合 / OWL整合性未検査 / CQ検証 / Fidelity Audit」を区別して報告する。
@@ -101,10 +102,11 @@ description: Orchestrator ランブック（live オントロジーパイプラ�
    | `VALIDATION_INFRA_ISSUE` | orchestrator（Python/スクリプトの障害として切り分け） |
    | `UNKNOWN` / `MULTIPLE_CAUSES` | human（NEEDS_REVIEW へ） |
 
-3. 修復指示は該当エージェントの task packet に `repair` ブロック（instruction・scope・invariants・regression_tests）をインライン化する。エージェントは `minimal-repair` スキル（`.pi/skills/minimal-repair/SKILL.md`）に従い、指定対象のみをパッチ単位で修正する。**成果物全体の再生成は禁止**。
+3. 修復指示は該当エージェントの task packet に `repair` ブロック（instruction・scope・invariants・regression_tests）をインライン化する。エージェントは `minimal-repair` スキル（`.pi/skills/minimal-repair/SKILL.md`）に従い、指定対象のみをパッチ単位で修正する。**成果物全体の再生成は禁止**。公理・オントロジー修復では design-ontology の `{assertions, ttl}` 全体返答形式を要求せず、`minimal-repair` のパッチ契約でのみ受け取る。修復サブエージェントは `contact_supervisor` を使ってはいけない。判断できない場合は判断可能な部分を含むパッチJSONを返すか、Orchestrator へ失敗を報告して NEEDS_REVIEW 経路に渡し、質問で停滞させない。修復指示（`repair.instruction`）には finding の `detail` と出典行の引用のみを含める。存在しないプロパティ名・クラス名や具体的な公理設計を指示に書き込まない。対象成果物にまだ存在しない構成要素（クラス・プロパティ・公理）を指示する場合は、指示内に `ONTOLOGY_DESIGN` の根拠（設計上の理由）を明示する。修復返答が指示リストを超えて公理を追加している場合は、差分検査ゲートで受け入れる前に1回差し戻す。
 
 ### 修復の権威的ゲート（差分検査）
 
+- パッチ適用（公理修復）: 修復前スナップショットを取った後、Orchestrator が `uv run python scripts/apply_repair.py <run> <patch.json>` でパッチを台帳へマージし（`ttl` 指定時のみTTLを置換）、その後 schema検証・`check_provenance.py`・`check_repair_diff.py` の各ゲートを通す
 - `uv run python scripts/check_repair_diff.py <pre_dir> <post_dir> <diagnosis.json>` — 修復前スナップショットと修復後を比較し、指定対象以外の成果物・公理が変化していないかを検査する（target ID検査・non-target diff検査・対象外公理の保持）
 - 公理の意味が変わる場合は新しい AX-ID を発行してよいが、対象外 AX-ID の消失は失敗
 - 望ましくは pristine との byte-identical（対象外部分）。pristine 比 AX-ID 集合保持＋assertion 数一致も維持
@@ -133,7 +135,7 @@ description: Orchestrator ランブック（live オントロジーパイプラ�
 
 ## 7. 監査と監査修復ループ（AUDITING_FIDELITY ↔ REPAIRING）
 
-- fidelity-auditor は **fresh context** で実行 → `fidelity/fidelity.json`（`{passed, findings}`。各 finding は `finding_id`（FID-NNN）と `affected_artifact` を持つ）
+- fidelity-auditor は **fresh context** で実行 → `fidelity/fidelity.json`（`{passed, findings}`。各 finding は `finding_id`（FID-NNN）と `affected_artifact` を持つ）。監査人の `finding_id` はラウンドごとに採番されるため、Orchestrator は永続化前にラウンドを跨いで全域連番（`FID-001`, `FID-002`, …）に振り直して `fidelity/fidelity.json` に保存する
 - `passed=true` → `stage_complete()` → COMPLETED
 - `passed=false` → 監査修復ループ：
   1. `uv run python scripts/triage_fidelity.py <run> <NN>` — findings を kind→agent の決定論的な表で修復指示へルーティング → `fidelity/repair-<NN>/failures.json`（`FIDELITY_VIOLATION`・`failure.schema.json` 適合）。表にない kind は `human` 路由
@@ -144,8 +146,8 @@ description: Orchestrator ランブック（live オントロジーパイプラ�
      | `evidence_gap` | orchestrator（`check_provenance.py` で切り分け） |
      | 未知の kind | human（NEEDS_REVIEW へ） |
 
-  2. `audit_failed(finding_id)` → REPAIRING（`retry.context=audit`）
-  3. §5 と同じ修復プロトコル：`repair.agent` へ repair ブロックをインライン化・`minimal-repair` 準拠・成果物全体の再生成禁止 → `check_repair_diff.py` の差分検査ゲート
+  2. `audit_failed(<そのラウンドの最初の finding_id>)` → REPAIRING（`retry.context=audit`）。finding_id は永続化時の全域連番で渡す
+  3. §5 と同じ修復プロトコル：`repair.agent` へ repair ブロックをインライン化・`minimal-repair` 準拠（`contact_supervisor` 使用禁止を含む）・成果物全体の再生成禁止 → スナップショット後に `uv run python scripts/apply_repair.py <run> <patch.json>` でパッチを適用（全体返答形式は要求しない）→ `check_repair_diff.py` の差分検査ゲート。修復指示は §5 の規律（finding `detail` と出典行のみ引用し、存在しないプロパティ名・クラス名や公理設計を処方しない。成果物にない構成要素には `ONTOLOGY_DESIGN` 根拠を指示内に明示する）に従い、指示リストを超えた公理追加の返答は差分ゲート前に1回差し戻す
   4. `repair_complete()` → VALIDATING（公理変更に対する構造検証のセーフティネットとして再実行）→ `stage_complete()` → 再監査（fresh context）
 - 停止条件：監査修復上限2回（`retry.audit_attempts`・検証修復の `retry.attempts` とは別予算）、同一 `finding_id` の3回目反復（`retry.failures`）、`human` 路由 → いずれも NEEDS_REVIEW
 - NEEDS_REVIEW では findings と選択肢（(a) 文書化済み限界として受容・クローズ／(b) 修復スライスを指示）を提示してユーザー裁定を待ち、`logs/needs-review-resolution.txt` に記録
@@ -153,8 +155,8 @@ description: Orchestrator ランブック（live オントロジーパイプラ�
 
 ## 8. 報告と再現性
 
-- `uv run python scripts/reporting/fingerprint.py <run> [--model <model>]` — 成果物ハッシュと実行環境を `logs/fingerprint.json` へ記録（再現性・監査可能性）
 - `uv run python scripts/reporting/generate_report.py <run>` → `report/report.md`（status・rules↔公理表・公理↔根拠表・検証/監査所見・review 集計・OWL整合性未検査の明示）
+- `uv run python scripts/reporting/fingerprint.py <run> [--model <model>]` — 成果物ハッシュと実行環境を `logs/fingerprint.json` へ記録（再現性・監査可能性）。`generate_report.py` の後に実行し、`report/report.md` を指紋に含める
 - COMPLETED / NEEDS_REVIEW のいずれでも実行可能。レポート可読性は人間承認項目
 
 ## 9. 停止条件（Orchestrator は独断で進めない）

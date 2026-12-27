@@ -37,6 +37,22 @@ TERMINAL_STATES = frozenset(
     {PipelineState.COMPLETED, PipelineState.FAILED, PipelineState.NEEDS_REVIEW}
 )
 
+_STATE_STAGE_NAMES = {
+    PipelineState.INGESTING: "ingest",
+    PipelineState.EXTRACTING_RULES: "extracting_rules",
+    PipelineState.AWAITING_APPROVAL: "awaiting_approval",
+    PipelineState.GENERATING_CQ: "generating_cq",
+    PipelineState.DEFINING_TERMS: "defining_terms",
+    PipelineState.DESIGNING_ONTOLOGY: "designing_ontology",
+    PipelineState.GENERATING_SPARQL: "generating_sparql",
+    PipelineState.VALIDATING: "validating",
+    PipelineState.REPAIRING: "repairing",
+    PipelineState.AUDITING_FIDELITY: "auditing_fidelity",
+    PipelineState.COMPLETED: "completed",
+    PipelineState.FAILED: "failed",
+    PipelineState.NEEDS_REVIEW: "needs_review",
+}
+
 _NEXT_STAGE = {
     PipelineState.INGESTING: PipelineState.EXTRACTING_RULES,
     PipelineState.EXTRACTING_RULES: PipelineState.AWAITING_APPROVAL,
@@ -105,6 +121,7 @@ class RunMachine:
 
     def _set_state(self, state: PipelineState) -> None:
         self.manifest["status"] = str(state)
+        self.manifest["current_stage"] = _STATE_STAGE_NAMES[state]
 
     def _reject_if_terminal(self) -> None:
         if self._state() in TERMINAL_STATES:

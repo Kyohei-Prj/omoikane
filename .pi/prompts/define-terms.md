@@ -12,7 +12,7 @@
 ## 手順
 
 1. ルールの subject/action/conditions/exceptions と CQ の `required_concepts` から概念を抽出する
-2. 各概念の定義＋同義語を `terminology-engineering` スキルの知識に従い付与する
+2. 各概念の定義＋同義語を `terminology-engineering` スキルの知識に従い付与する。すべての用語に `kind`（`class` / `property` / `event` / `datatype` / `other`）と `english_name`（文書に英名の定義があればそれを採用）を必須で付与する
 3. 用語↔ルールの対応を記録する（`related_rules` は承認済み `BR-NNN` のみ）
 4. JSON返答（用語一覧をJSONとして Orchestrator に返す）
 

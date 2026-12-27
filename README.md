@@ -1,6 +1,6 @@
 # Ontology Pipeline
 
-業務文書（DOCX/PDF）から、公理単位で根拠追跡可能な OWL 2 オントロジーを生成するシステム。LLM工程は pi Agent が担い、決定論的処理（抽出・RDF検証・状態管理・報告）は `scripts/` 以下の Python スクリプトが担う。
+業務文書（DOCX/PDF/Markdown）から、公理単位で根拠追跡可能な OWL 2 オントロジーを生成するシステム。LLM工程は pi Agent が担い、決定論的処理（抽出・RDF検証・状態管理・報告）は `scripts/` 以下の Python スクリプトが担う。
 
 ## 要件
 

@@ -172,6 +172,25 @@ def _json_entries(queries: list, approved: set, required: set, abox: set, run_di
     return _syntax_entries(queries, run_dir) + _coverage_entries(queries, required, approved, abox)
 
 
+def _load_failed_entries(message: str) -> list[dict]:
+    return [make_entry(1, "SPARQL_SYNTAX", None, "FAILED", "SYNTAX_ERROR", {"error": message})]
+
+
+def _loaded_entries(loaded, run_dir: Path) -> list[dict]:
+    if isinstance(loaded, str):
+        return _load_failed_entries(loaded)
+    queries, cq_map, required = loaded
+    return _json_entries(queries, set(cq_map), required, _abox_cq_ids(cq_map), run_dir)
+
+
+def _write_json_results(json_path: str, run_dir: Path) -> None:
+    try:
+        entries = _loaded_entries(_try_load(run_dir), run_dir)
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        entries = _load_failed_entries(str(exc))
+    write_results(json_path, entries)
+
+
 def main(argv: list[str]) -> int:
     try:
         argv, json_path = split_json_flag(argv[1:])
@@ -183,11 +202,8 @@ def main(argv: list[str]) -> int:
         return 2
     run_dir = Path(argv[0])
     errors = _run_checks(run_dir)
-    if json_path and not errors:
-        loaded = _try_load(run_dir)
-        queries, cq_map, required = loaded
-        write_results(json_path, _json_entries(queries, set(cq_map), required,
-                                               _abox_cq_ids(cq_map), run_dir))
+    if json_path:
+        _write_json_results(json_path, run_dir)
     for error in errors:
         print(error, file=sys.stderr)
     print("FAILED" if errors else "OK")

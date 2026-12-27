@@ -86,6 +86,14 @@ def test_all_thirteen_states_defined():
     assert set(PipelineState.__members__) == EXPECTED_STATES
 
 
+def test_transition_updates_current_stage():
+    machine = new_machine()
+    assert machine.manifest["current_stage"] == "ingest"
+    machine.stage_complete()
+    assert (machine.manifest["status"], machine.manifest["current_stage"]) == (
+        "EXTRACTING_RULES", "extracting_rules")
+
+
 def test_happy_path_reaches_completed():
     machine = new_machine()
     approve_rules(machine)

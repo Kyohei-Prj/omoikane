@@ -15,6 +15,10 @@
       "description": "原文から明確に読み取れるか（CONFIRMED）、複数の解釈が立つか（AMBIGUOUS）、原文に明記されていない設計上必要な推論か（INFERRED）",
       "enum": ["CONFIRMED", "AMBIGUOUS", "INFERRED"]
     },
+    "scope_statement": {
+      "type": "boolean",
+      "description": "適用範囲・対象外の宣言であり通常の業務ルールとしてモデリング対象にしない"
+    },
     "ambiguities": {
       "type": "array",
       "items": {
