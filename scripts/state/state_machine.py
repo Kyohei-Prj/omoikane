@@ -113,6 +113,10 @@ class RunMachine:
         self._reject_if_terminal()
         self._set_state(PipelineState.FAILED)
 
+    def request_review(self) -> None:
+        self._reject_if_terminal()
+        self._set_state(PipelineState.NEEDS_REVIEW)
+
     def save(self, path: Path) -> None:
         save_manifest(path, self.manifest)
 
