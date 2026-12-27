@@ -130,6 +130,21 @@ def test_abox_cq_excluded_from_required_coverage(tmp_path):
     assert (result.returncode, result.stdout.strip()) == (0, "OK")
 
 
+def test_recorded_excluded_cq_is_dropped_from_required_coverage(tmp_path):
+    run = make_run(tmp_path, [QUERY_1])
+    _write(run / "logs" / "excluded-cqs.txt",
+           [{"cq_id": "CQ-002", "reason": "METADATA: TBox グラフでは回答不能"}])
+    result = run_check(run)
+    assert (result.returncode, result.stdout.strip()) == (0, "OK")
+
+
+def test_malformed_excluded_cqs_file_exits_1(tmp_path):
+    run = make_run(tmp_path, [QUERY_1, QUERY_2])
+    _write(run / "logs" / "excluded-cqs.txt", {"cq_id": "CQ-002"})
+    result = run_check(run)
+    assert result.returncode == 1 and "FAILED" in result.stdout
+
+
 def test_query_against_abox_cq_exits_1(tmp_path):
     queried = {**QUERY_2, "cq_id": "CQ-002"}
     result = run_check(make_run(tmp_path, [QUERY_1, queried], cqs=ABOX_CQS))

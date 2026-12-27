@@ -29,10 +29,21 @@ def _abox_cq_ids(cq_map: dict) -> set:
             if cq.get("knowledge_scope") == "ABox" or cq.get("requires_instance_data") is True}
 
 
+def _excluded_cq_ids(run_dir: Path) -> set:
+    # Orchestrator が記録した除外CQ（logs/excluded-cqs.txt）はカバレッジ要件から外す。
+    path = run_dir / "logs" / "excluded-cqs.txt"
+    if not path.is_file():
+        return set()
+    excluded = _load_json(path)
+    if not isinstance(excluded, list):
+        raise ValueError("logs/excluded-cqs.txt must be a JSON array")
+    return {item["cq_id"] for item in excluded if isinstance(item, dict) and "cq_id" in item}
+
+
 def _load_all(run_dir: Path) -> tuple:
     queries = _load_json(run_dir / "sparql" / "queries.json")
     cq_map = _approved_cq_map(run_dir)
-    return queries, cq_map, set(cq_map) - _abox_cq_ids(cq_map)
+    return queries, cq_map, set(cq_map) - _abox_cq_ids(cq_map) - _excluded_cq_ids(run_dir)
 
 
 def _try_load(run_dir: Path):

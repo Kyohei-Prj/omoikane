@@ -107,6 +107,33 @@ def test_dependency_chain_outside_artifacts_fails(tmp_path):
     assert result.returncode == 1 and "manifest.json" in result.stderr
 
 
+def _multi_diagnosis(failures: list) -> dict:
+    return {"failures": failures}
+
+
+def test_multi_failure_union_allows_both_targets(tmp_path):
+    pre, post = make_side(tmp_path / "pre"), make_side(tmp_path / "post")
+    changed = [dict(a) for a in AXIOMS]
+    changed[0]["subject"] = "ex:ApplicantRole"
+    changed[1]["subject"] = "ex:ApproverRole"
+    _write(post / "ontology" / "assertions.json", changed)
+    diag = _multi_diagnosis([diagnosis({"type": "AXIOM", "id": "AX-0001"}, "ENTITY"),
+                             diagnosis({"type": "AXIOM", "id": "AX-0002"}, "ENTITY")])
+    result = run_diff(pre, post, diag)
+    assert (result.returncode, result.stdout.strip()) == (0, "OK")
+
+
+def test_multi_failure_still_checks_non_target_axiom(tmp_path):
+    pre, post = make_side(tmp_path / "pre"), make_side(tmp_path / "post")
+    changed = [dict(a) for a in AXIOMS]
+    changed[1]["subject"] = "ex:ApproverRole"
+    _write(post / "ontology" / "assertions.json", changed)
+    diag = _multi_diagnosis([diagnosis({"type": "AXIOM", "id": "AX-0001"}, "ENTITY"),
+                             diagnosis({"type": "AXIOM", "id": "AX-0003"}, "ENTITY")])
+    result = run_diff(pre, post, diag)
+    assert result.returncode == 1 and "AX-0002" in result.stderr
+
+
 def test_wrong_argc_exits_2():
     result = subprocess.run([sys.executable, "scripts/check_repair_diff.py"],
                             cwd=REPO_ROOT, capture_output=True, text=True)

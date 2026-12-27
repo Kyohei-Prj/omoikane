@@ -68,26 +68,47 @@ def _axiom_map(run_dir: Path) -> dict:
     return {a["axiom_id"]: a for a in assertions if isinstance(a, dict) and "axiom_id" in a}
 
 
-def _axiom_errors(pre: Path, post: Path, target_id: str) -> list[str]:
+def _axiom_errors(pre: Path, post: Path, target_ids: set) -> list[str]:
     before, after = _axiom_map(pre), _axiom_map(post)
     if not before and not after:
         return []
     errors = [f"axiom {aid}: non-target axiom missing after repair"
-              for aid in sorted(before.keys() - {target_id}) if aid not in after]
+              for aid in sorted(before.keys() - target_ids) if aid not in after]
     errors += [f"axiom {aid}: non-target axiom changed after repair"
-               for aid in sorted((before.keys() & after.keys()) - {target_id})
+               for aid in sorted((before.keys() & after.keys()) - target_ids)
                if before[aid] != after[aid]]
     return errors
 
 
+def _failures_of(diagnosis: dict) -> list:
+    # バッチ修復（監査修復ループ）は {"failures": [...]} 形式で複数 finding を受ける。
+    failures = diagnosis.get("failures")
+    if isinstance(failures, list) and failures:
+        return failures
+    return [diagnosis]
+
+
+def _unexpected_files_aggregated(changed: set, failures: list, pre_dir: Path) -> list[str]:
+    # 変更ファイルは全 failure の allowed 集合に属している必要がある（厳密には交集合）。
+    # 同種 type のバッチでは和集合と同一の挙動。異種バッチではより厳格（fail-closed）。
+    return sorted({error for failure in failures
+                   for error in _unexpected_files(
+                       changed, failure.get("affected_artifact", {}),
+                       failure.get("repair", {}).get("scope", "ARTIFACT"), pre_dir)})
+
+
+def _target_ids_of(failures: list) -> set:
+    return {str(failure.get("affected_artifact", {}).get("id", "")) for failure in failures}
+
+
 def _run(pre: Path, post: Path, diagnosis_path: Path) -> int:
     diagnosis = json.loads(diagnosis_path.read_text(encoding="utf-8"))
-    repair = diagnosis.get("repair", {})
-    artifact = diagnosis.get("affected_artifact", {})
-    scope = repair.get("scope", "ARTIFACT")
-    errors = _unexpected_files(_changed_files(pre, post), artifact, scope, pre)
-    if scope != "DEPENDENCY_CHAIN":
-        errors += _axiom_errors(pre, post, str(artifact.get("id", "")))
+    failures = _failures_of(diagnosis)
+    errors = _unexpected_files_aggregated(_changed_files(pre, post), failures, pre)
+    # DEPENDENCY_CHAIN 修復は下流の公理変化を正当含むため、全 failure が chain のときのみ公理検査を省略する。
+    scopes = [failure.get("repair", {}).get("scope", "ARTIFACT") for failure in failures]
+    if not all(scope == "DEPENDENCY_CHAIN" for scope in scopes):
+        errors += _axiom_errors(pre, post, _target_ids_of(failures))
     for error in errors:
         print(error, file=sys.stderr)
     print("FAILED" if errors else "OK")
