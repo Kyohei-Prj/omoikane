@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { asRecord, asString } from "../cli/types.js";
 
@@ -142,14 +142,15 @@ export function readIssue(projectsDir: string, projectId: string, issueId: strin
 
 export function writeIssue(projectsDir: string, issue: Issue): void {
   mkdirSync(issuesDir(projectsDir, issue.project_id), { recursive: true });
-  writeFileSync(issueFile(projectsDir, issue.project_id, issue.issue_id), `${JSON.stringify(issue, null, 2)}\n`);
+  const path = issueFile(projectsDir, issue.project_id, issue.issue_id);
+  writeFileSync(`${path}.tmp`, `${JSON.stringify(issue, null, 2)}\n`);
+  renameSync(`${path}.tmp`, path);
 }
 
 export function allocateUserIssueId(projectsDir: string, projectId: string): string {
   const dir = issuesDir(projectsDir, projectId);
-  const numbers = existsSync(dir) ? readdirSync(dir).flatMap((name) => {
-    const match = /^ISSUE-U-(\d+)\.json$/.exec(name);
-    return match === null ? [] : [Number(match[1])];
-  }) : [];
-  return `ISSUE-U-${String(Math.max(0, ...numbers) + 1).padStart(3, "0")}`;
+  const taken = new Set(existsSync(dir) ? readdirSync(dir) : []);
+  let next = 1;
+  while (taken.has(`ISSUE-U-${String(next).padStart(3, "0")}.json`)) next += 1;
+  return `ISSUE-U-${String(next).padStart(3, "0")}`;
 }

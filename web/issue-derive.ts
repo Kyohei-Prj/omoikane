@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { listIssues, writeIssue, type Issue, type IssueCategory, type IssueSeverity } from "./issues.js";
 
@@ -28,16 +28,29 @@ const VALIDATION_CATEGORY: Record<string, IssueCategory> = {
   ASSERTION_FAILED: "INCORRECT_KNOWLEDGE",
 };
 
-export interface DeriveResult { created: number; updated: number }
+export interface DeriveResult { created: number; updated: number; skipped: number; pruned: number }
 
 interface CitationMap { byRule: Map<string, string[]>; byEvidenceId: Map<string, string> }
 
 export function deriveIssuesForRun(projectsDir: string, projectId: string, runDir: string, runId: string, documentName: string): DeriveResult {
-  if (!existsSync(runDir)) return { created: 0, updated: 0 };
+  if (!existsSync(runDir)) return { created: 0, updated: 0, skipped: 0, pruned: 0 };
   const existing = new Map(listIssues(projectsDir, projectId).map((issue) => [issue.issue_id, issue]));
   const citations = readCitationMap(runDir);
-  const candidates = [...fidelityIssues(runDir, projectId, runId, documentName, citations), ...validationIssues(runDir, projectId, runId)];
-  return upsertAll(projectsDir, candidates, existing);
+  const fidelity = fidelityIssues(runDir, projectId, runId, documentName, citations);
+  const validation = validationIssues(runDir, projectId, runId);
+  const result = upsertAll(projectsDir, [...fidelity.issues, ...validation.issues], existing);
+  result.skipped = fidelity.skipped + validation.skipped;
+  result.pruned = pruneStaleDerived(projectsDir, projectId, runId, new Set([...fidelity.issues, ...validation.issues].map((issue) => issue.issue_id)));
+  return result;
+}
+
+function pruneStaleDerived(projectsDir: string, projectId: string, runId: string, live: Set<string>): number {
+  const dir = join(projectsDir, projectId, "issues");
+  if (!existsSync(dir)) return 0;
+  const prefix = `ISSUE-${runId.replace(/^RUN-/, "")}-`;
+  const stale = readdirSync(dir).filter((name) => name.startsWith(prefix) && !live.has(name.slice(0, -".json".length)));
+  for (const name of stale) rmSync(join(dir, name));
+  return stale.length;
 }
 
 function readJsonFile(path: string): unknown {
@@ -75,40 +88,52 @@ function readCitationMap(runDir: string): CitationMap {
   return { byRule, byEvidenceId };
 }
 
-function fidelityIssues(runDir: string, projectId: string, runId: string, documentName: string, citations: CitationMap): Issue[] {
+interface DerivedBatch { issues: Issue[]; skipped: number }
+
+function fidelityIssues(runDir: string, projectId: string, runId: string, documentName: string, citations: CitationMap): DerivedBatch {
   const fidelity = readJsonFile(join(runDir, "fidelity", "fidelity.json")) as { findings?: unknown } | undefined;
-  if (fidelity === undefined || !Array.isArray(fidelity.findings)) return [];
+  if (fidelity === undefined || !Array.isArray(fidelity.findings)) return { issues: [], skipped: 0 };
   const runSuffix = runId.replace(/^RUN-/, "");
   const now = new Date().toISOString();
-  return fidelity.findings.flatMap((finding): Issue[] => {
-    if (finding === null || typeof finding !== "object") return [];
-    const record = finding as { finding_id?: unknown; kind?: unknown; detail?: unknown; affected_artifact?: unknown };
-    const category = FIDELITY_CATEGORY[String(record.kind)];
-    if (category === undefined || typeof record.finding_id !== "string") return [];
-    const detail = typeof record.detail === "string" ? record.detail : "";
-    const affected = affectedOf(record.affected_artifact);
-    return [{
-      issue_id: `ISSUE-${runSuffix}-${record.finding_id}`,
-      project_id: projectId,
-      category,
-      severity: FIDELITY_SEVERITY[String(record.kind)] ?? "medium",
-      status: "OPEN",
-      title: titleFrom(detail, String(record.finding_id)),
-      description: detail,
-      source: { kind: "FIDELITY", ref_id: record.finding_id, run_id: runId },
-      evidence: evidenceCitations(detail, citations, runId, documentName),
-      affected,
-      created_at: now,
-      updated_at: now,
-      history: [{ ts: now, status: "OPEN", by: "system" }],
-    }];
-  });
+  const issues: Issue[] = [];
+  let skipped = 0;
+  for (const finding of fidelity.findings) {
+    const issue = fidelityIssue(finding, projectId, runId, runSuffix, documentName, citations, now);
+    if (issue === null) skipped += 1;
+    else issues.push(issue);
+  }
+  return { issues, skipped };
+}
+
+function fidelityIssue(finding: unknown, projectId: string, runId: string, runSuffix: string, documentName: string, citations: CitationMap, now: string): Issue | null {
+  if (finding === null || typeof finding !== "object") return null;
+  const record = finding as { finding_id?: unknown; kind?: unknown; detail?: unknown; affected_artifact?: unknown };
+  const category = FIDELITY_CATEGORY[String(record.kind)];
+  if (category === undefined || typeof record.finding_id !== "string") return null;
+  const detail = typeof record.detail === "string" ? record.detail : "";
+  return {
+    issue_id: `ISSUE-${runSuffix}-${record.finding_id}`,
+    project_id: projectId,
+    category,
+    severity: FIDELITY_SEVERITY[String(record.kind)] ?? "medium",
+    status: "OPEN",
+    title: titleFrom(detail, String(record.finding_id)),
+    description: detail,
+    source: { kind: "FIDELITY", ref_id: record.finding_id, run_id: runId },
+    evidence: evidenceCitations(detail, citations, runId, documentName),
+    affected: affectedOf(record.affected_artifact),
+    created_at: now,
+    updated_at: now,
+    history: [{ ts: now, status: "OPEN", by: "system" }],
+  };
 }
 
 function titleFrom(detail: string, refId: string): string {
   const first = detail.split("。")[0] ?? detail;
-  const title = first.length > 48 ? `${first.slice(0, 48)}…` : first;
-  return title === "" ? `忠実性監査所見 ${refId}` : title;
+  if (first.length <= 48) return first === "" ? `忠実性監査所見 ${refId}` : first;
+  const boundary = Math.max(first.lastIndexOf("」", 48), first.lastIndexOf("、", 48));
+  const cut = boundary >= 40 ? boundary + 1 : 48;
+  return `${first.slice(0, cut)}…`;
 }
 
 function affectedOf(value: unknown): { kind: string; id: string }[] {
@@ -133,37 +158,48 @@ function evidenceCitations(detail: string, citations: CitationMap, runId: string
   return evidence;
 }
 
-function validationIssues(runDir: string, projectId: string, runId: string): Issue[] {
+function validationIssues(runDir: string, projectId: string, runId: string): DerivedBatch {
   const validation = readJsonFile(join(runDir, "validation", "final", "validation.json")) as { results?: unknown } | undefined;
-  if (validation === undefined || !Array.isArray(validation.results)) return [];
+  if (validation === undefined || !Array.isArray(validation.results)) return { issues: [], skipped: 0 };
   const runSuffix = runId.replace(/^RUN-/, "");
   const now = new Date().toISOString();
-  return validation.results.flatMap((result): Issue[] => {
-    if (result === null || typeof result !== "object") return [];
-    const record = result as { validation_id?: unknown; failure_type?: unknown; status?: unknown; target_id?: unknown; details?: unknown };
-    const category = VALIDATION_CATEGORY[String(record.failure_type)];
-    if (category === undefined || record.status === "PASSED" || typeof record.validation_id !== "string") return [];
-    const target = typeof record.target_id === "string" ? record.target_id : "unknown";
-    return [{
-      issue_id: `ISSUE-${runSuffix}-${record.validation_id}`,
-      project_id: projectId,
-      category,
-      severity: "medium",
-      status: "OPEN",
-      title: `${String(record.failure_type)}: ${target}`,
-      description: JSON.stringify(record.details ?? {}, null, 2),
-      source: { kind: "VALIDATION", ref_id: record.validation_id, run_id: runId },
-      evidence: [],
-      affected: [{ kind: "VALIDATION_TARGET", id: target }],
-      created_at: now,
-      updated_at: now,
-      history: [{ ts: now, status: "OPEN", by: "system" }],
-    }];
-  });
+  const issues: Issue[] = [];
+  let skipped = 0;
+  for (const result of validation.results) {
+    const status = result !== null && typeof result === "object" ? (result as { status?: unknown }).status : undefined;
+    if (status === "PASSED") continue;
+    const issue = validationIssue(result, projectId, runId, runSuffix, now);
+    if (issue === null) skipped += 1;
+    else issues.push(issue);
+  }
+  return { issues, skipped };
+}
+
+function validationIssue(result: unknown, projectId: string, runId: string, runSuffix: string, now: string): Issue | null {
+  if (result === null || typeof result !== "object") return null;
+  const record = result as { validation_id?: unknown; failure_type?: unknown; status?: unknown; target_id?: unknown; details?: unknown };
+  const category = VALIDATION_CATEGORY[String(record.failure_type)];
+  if (category === undefined || typeof record.validation_id !== "string") return null;
+  const target = typeof record.target_id === "string" ? record.target_id : "unknown";
+  return {
+    issue_id: `ISSUE-${runSuffix}-${record.validation_id}`,
+    project_id: projectId,
+    category,
+    severity: "medium",
+    status: "OPEN",
+    title: `${String(record.failure_type)}: ${target}`,
+    description: JSON.stringify(record.details ?? {}, null, 2),
+    source: { kind: "VALIDATION", ref_id: record.validation_id, run_id: runId },
+    evidence: [],
+    affected: [{ kind: "VALIDATION_TARGET", id: target }],
+    created_at: now,
+    updated_at: now,
+    history: [{ ts: now, status: "OPEN", by: "system" }],
+  };
 }
 
 function upsertAll(projectsDir: string, candidates: Issue[], existing: Map<string, Issue>): DeriveResult {
-  const result: DeriveResult = { created: 0, updated: 0 };
+  const result: DeriveResult = { created: 0, updated: 0, skipped: 0, pruned: 0 };
   for (const candidate of candidates) {
     const previous = existing.get(candidate.issue_id);
     if (previous === undefined) {
@@ -171,8 +207,15 @@ function upsertAll(projectsDir: string, candidates: Issue[], existing: Map<strin
       result.created += 1;
       continue;
     }
-    writeIssue(projectsDir, { ...candidate, status: previous.status, created_at: previous.created_at, history: previous.history });
+    const merged = { ...candidate, status: previous.status, created_at: previous.created_at, history: previous.history };
+    if (isSameDerived(merged, previous)) continue;
+    writeIssue(projectsDir, merged);
     result.updated += 1;
   }
   return result;
+}
+
+function isSameDerived(next: Issue, previous: Issue): boolean {
+  const strip = (issue: Issue) => JSON.stringify({ ...issue, updated_at: "" });
+  return strip(next) === strip(previous);
 }

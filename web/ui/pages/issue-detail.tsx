@@ -6,10 +6,14 @@ import { CATEGORY_LABELS, SEVERITY_LABELS, SOURCE_KIND_LABELS, STATUS_LABELS } f
 
 export function IssueDetailPage({ projectId, issueId }: { projectId: string; issueId: string }): ReactNode {
   const { data, error, loading, reload } = useFetch(() => api.issue(projectId, issueId));
-  if (error !== null && data === null) return <ErrorNote message={error} />;
   if (loading && data === null) return <p className="hint">読み込み中…</p>;
-  if (data === null) return <div className="empty">問題が見つかりません。</div>;
-  return <IssueDetailBody detail={data} projectId={projectId} onStatusSaved={reload} />;
+  if (data === null) return error !== null ? <ErrorNote message={error} /> : <div className="empty">問題が見つかりません。</div>;
+  return (
+    <>
+      {error !== null && <ErrorNote message={`最新の状態を取得できませんでした: ${error}`} />}
+      <IssueDetailBody detail={data} projectId={projectId} onStatusSaved={reload} />
+    </>
+  );
 }
 
 function IssueDetailBody({ detail, projectId, onStatusSaved }: { detail: IssueDetail; projectId: string; onStatusSaved: () => void }): ReactNode {

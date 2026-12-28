@@ -727,6 +727,7 @@ function newManualIssue(project: Project, body: Record<string, unknown>): Issue 
   const now = new Date().toISOString();
   const citation = boundedText(body, "citation", 1000, false);
   const runId = project.run_ids.at(-1) ?? null;
+  const documentName = project.documents.length === 1 ? project.documents[0] ?? "" : "";
   return {
     issue_id: issueId,
     project_id: project.project_id,
@@ -736,7 +737,7 @@ function newManualIssue(project: Project, body: Record<string, unknown>): Issue 
     title: boundedText(body, "title", 200, true),
     description: boundedText(body, "description", 4000, false),
     source: { kind: "USER", ref_id: issueId, run_id: runId },
-    evidence: citation === "" || runId === null ? [] : [{ run_id: runId, document: project.documents[0] ?? "", citation }],
+    evidence: citation === "" || runId === null ? [] : [{ run_id: runId, document: documentName, citation }],
     affected: [],
     created_at: now,
     updated_at: now,
@@ -757,11 +758,14 @@ async function handleListAllIssues(ctx: Ctx): Promise<boolean> {
 
 async function handleDeriveIssues(ctx: Ctx): Promise<boolean> {
   const project = requireProject(projectIdOf(ctx));
-  const result = { created: 0, updated: 0 };
+  const documentName = project.documents.length === 1 ? project.documents[0] ?? "" : "";
+  const result = { created: 0, updated: 0, skipped: 0, pruned: 0 };
   for (const runId of project.run_ids) {
-    const part = deriveIssuesForRun(PROJECTS_DIR, project.project_id, runDirOf(runId), runId, project.documents[0] ?? "");
+    const part = deriveIssuesForRun(PROJECTS_DIR, project.project_id, runDirOf(runId), runId, documentName);
     result.created += part.created;
     result.updated += part.updated;
+    result.skipped += part.skipped;
+    result.pruned += part.pruned;
   }
   sendJson(ctx.res, 200, result);
   return true;

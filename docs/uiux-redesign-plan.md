@@ -140,7 +140,7 @@ fidelity finding の kind から:
 | evidence_gap | PROVENANCE_PROBLEM | medium |
 | unsupported_axiom | PROVENANCE_PROBLEM | high |
 
-validation の failure_type から（VALIDATION_INFRA_FAILURE は知識問題ではないため導出しない）:
+validation の failure_type から（VALIDATION_INFRA_FAILURE は知識問題ではないため導出しない。マッピングできない非PASSED結果と未知のfidelity kindは導出せず、skippedとして数えて取り出しメッセージに表示する）:
 
 | failure_type | category |
 | --- | --- |

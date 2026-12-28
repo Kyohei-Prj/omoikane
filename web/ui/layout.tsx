@@ -25,7 +25,7 @@ function Sidebar({ route }: { route: Route }): ReactNode {
   const homeActive = route.name === "home" || route.name === "new-project";
   const projectActive = route.name === "projects" || route.name === "project" || route.name === "run" || route.name === "issue";
   const issuesActive = route.name === "issues";
-  const openCount = useFetch(() => api.listAllIssues(), 10000).data?.filter((issue) => OPEN_STATUSES.has(issue.status)).length ?? 0;
+  const openCount = useFetch(() => api.listAllIssues(), 30000).data?.filter((issue) => OPEN_STATUSES.has(issue.status)).length ?? 0;
   return (
     <aside className="sidebar" aria-label="グローバルナビゲーション">
       <div className="brand">Knowledge Studio</div>

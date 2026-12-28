@@ -14,7 +14,7 @@ export function ProjectPage({ projectId }: { projectId: string }): ReactNode {
 
 function ProjectDetail({ summary }: { summary: ProjectSummary }): ReactNode {
   const { project, runs, counts } = summary;
-  const issues = useFetch(() => api.listProjectIssues(project.project_id), 5000);
+  const issues = useFetch(() => api.listProjectIssues(project.project_id), 10000);
   const [deriveResult, setDeriveResult] = useState<string | null>(null);
   const [deriveBusy, setDeriveBusy] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -22,7 +22,7 @@ function ProjectDetail({ summary }: { summary: ProjectSummary }): ReactNode {
     setDeriveBusy(true);
     try {
       const result = await api.deriveIssues(project.project_id);
-      setDeriveResult(`取り出し完了: 新規 ${result.created} 件、再導出 ${result.updated} 件`);
+      setDeriveResult(`取り出し完了: 新規 ${result.created} 件、更新 ${result.updated} 件、スキップ ${result.skipped} 件、消失した導出Issue ${result.pruned} 件`);
       issues.reload();
     } catch (deriveError) {
       setDeriveResult(errorText(deriveError));
@@ -61,6 +61,7 @@ function ProjectDetail({ summary }: { summary: ProjectSummary }): ReactNode {
         onDerive={() => void derive()}
         onCreate={() => setCreating(true)}
         creating={creating}
+        projectId={project.project_id}
         onCloseCreate={() => setCreating(false)}
       />
       <h2 style={{ fontSize: 15, marginTop: 24 }}>実行</h2>
@@ -89,12 +90,13 @@ interface IssueSectionProps {
   deriveBusy: boolean;
   deriveResult: string | null;
   creating: boolean;
+  projectId: string;
   onDerive: () => void;
   onCreate: () => void;
   onCloseCreate: () => void;
 }
 
-function IssueSection({ issues, deriveBusy, deriveResult, creating, onDerive, onCreate, onCloseCreate }: IssueSectionProps): ReactNode {
+function IssueSection({ issues, deriveBusy, deriveResult, creating, onDerive, onCreate, onCloseCreate, projectId }: IssueSectionProps): ReactNode {
   return (
     <>
       <div className="actions-row">
@@ -122,12 +124,12 @@ function IssueSection({ issues, deriveBusy, deriveResult, creating, onDerive, on
             </tbody>
           </table>
         )}
-      {creating && <CreateIssueDialog onClose={onCloseCreate} />}
+      {creating && <CreateIssueDialog projectId={projectId} onClose={onCloseCreate} />}
     </>
   );
 }
 
-function CreateIssueDialog({ onClose }: { onClose: () => void }): ReactNode {
+function CreateIssueDialog({ projectId, onClose }: { projectId: string; onClose: () => void }): ReactNode {
   const [form, setForm] = useState({ title: "", description: "", category: "AMBIGUOUS_KNOWLEDGE", severity: "medium", citation: "" });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -136,7 +138,6 @@ function CreateIssueDialog({ onClose }: { onClose: () => void }): ReactNode {
     setBusy(true);
     setError(null);
     try {
-      const projectId = currentProjectId();
       const created = await api.createIssue(projectId, form);
       window.location.hash = `#/projects/${encodeURIComponent(projectId)}/issues/${encodeURIComponent(created.issue_id)}`;
       onClose();
@@ -147,12 +148,12 @@ function CreateIssueDialog({ onClose }: { onClose: () => void }): ReactNode {
     }
   };
   return (
-    <div className="modal-overlay" role="dialog" aria-label="問題を新規作成">
+    <div className="modal-overlay" role="dialog" aria-label="問題を新規作成" onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
       <div className="modal">
         <h3 style={{ marginTop: 0 }}>問題を新規作成</h3>
         <div className="form-field">
           <label htmlFor="issue-title">タイトル（必須）</label>
-          <input id="issue-title" type="text" value={form.title} onChange={set("title")} />
+          <input id="issue-title" type="text" value={form.title} onChange={set("title")} autoFocus />
         </div>
         <div className="form-field">
           <label htmlFor="issue-desc">説明</label>
@@ -182,9 +183,4 @@ function CreateIssueDialog({ onClose }: { onClose: () => void }): ReactNode {
       </div>
     </div>
   );
-}
-
-function currentProjectId(): string {
-  const parts = window.location.hash.replace(/^#\/?/, "").split("/");
-  return parts[1] ?? "";
 }

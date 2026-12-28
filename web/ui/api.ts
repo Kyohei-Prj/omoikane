@@ -134,7 +134,7 @@ export const api = {
   },
   listAllIssues: () => requestJson<Issue[]>("/api/issues"),
   listProjectIssues: (projectId: string) => requestJson<Issue[]>(`/api/projects/${encodeURIComponent(projectId)}/issues`),
-  deriveIssues: (projectId: string) => postJson<{ created: number; updated: number }>(`/api/projects/${encodeURIComponent(projectId)}/issues/derive`, {}),
+  deriveIssues: (projectId: string) => postJson<{ created: number; updated: number; skipped: number; pruned: number }>(`/api/projects/${encodeURIComponent(projectId)}/issues/derive`, {}),
   createIssue: (projectId: string, body: Record<string, unknown>) => postJson<{ issue_id: string }>(`/api/projects/${encodeURIComponent(projectId)}/issues`, body),
   issue: (projectId: string, issueId: string) => requestJson<IssueDetail>(`/api/projects/${encodeURIComponent(projectId)}/issues/${encodeURIComponent(issueId)}`),
   setIssueStatus: (projectId: string, issueId: string, status: string) => postJson<{ status: string }>(`/api/projects/${encodeURIComponent(projectId)}/issues/${encodeURIComponent(issueId)}/status`, { status }),
