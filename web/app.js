@@ -22,12 +22,15 @@ const TERMINAL = new Set(["COMPLETED", "FAILED", "NEEDS_REVIEW"]);
 const TAB_BODIES = {
   overview: "tab-overview-body", rules: "tab-rules-body", cqs: "tab-cqs-body", glossary: "tab-glossary-body",
   ontology: "tab-ontology-body", sparql: "tab-sparql-body", validation: "tab-validation-body",
-  fidelity: "tab-fidelity-body", report: "tab-report-body",
+  fidelity: "tab-fidelity-body", report: "tab-report-body", chat: "tab-chat-body",
 };
 const TAB_ARTIFACT_KEYS = {
   rules: ["rules"], cqs: ["cqs"], glossary: ["glossary"], ontology: ["assertions", "ttl"],
   sparql: ["queries"], validation: ["validation"], fidelity: ["fidelity"], report: ["report"],
 };
+const CHAT_STATES = new Set(["COMPLETED", "NEEDS_REVIEW"]);
+const CHAT_TARGET_LABELS = { rules: "ルール", cqs: "CQ", glossary: "用語集", ontology: "オントロジー", queries: "SPARQL" };
+const CHAT_STATUS_LABELS = { pending: "承認待ち", applied: "反映済み", failed: "失敗（復元済み）", rejected: "破棄済み" };
 
 const el = (id) => document.getElementById(id);
 const attentionListEl = el("attention-list");
@@ -75,6 +78,10 @@ let lastDetailKey = null;
 let lastEventsKey = null;
 let lastRunsKey = null;
 let sparqlRequestSeq = 0;
+let chatBusy = false;
+let chatApplyPid = null;
+let chatErrorText = "";
+let chatDraft = "";
 const artifactCache = new Map();
 const approvalDrafts = new Map();
 
@@ -500,6 +507,168 @@ async function renderReportTab(container, runId) {
   container.append(createEl("pre", "text-block", text));
 }
 
+function chatRoleLabel(message) {
+  if (message.role === "user") return "ユーザー";
+  if (message.role === "assistant") return "アシスタント";
+  return "システム";
+}
+
+function chatMessageEl(message) {
+  const role = typeof message.role === "string" ? message.role : "system";
+  const wrap = createEl("div", `chat-msg chat-${role}`);
+  wrap.append(createEl("div", "chat-msg-head", `${chatRoleLabel(message)} ${formatCell(message.ts)}`));
+  if (message.text !== undefined) wrap.append(createEl("div", "chat-msg-body", formatCell(message.text)));
+  return wrap;
+}
+
+function chatVisibleMessages(messages) {
+  const list = (Array.isArray(messages) ? messages : []).filter((m) => isRecord(m) && m.kind === "message");
+  if (chatErrorText !== "") list.push({ role: "system", text: chatErrorText });
+  return list;
+}
+
+function renderChatMessages(container, messages) {
+  const wrap = createEl("div", "chat-messages");
+  const list = chatVisibleMessages(messages);
+  if (list.length === 0) wrap.append(missingEl("メッセージはまだありません"));
+  for (const message of list) wrap.append(chatMessageEl(message));
+  container.append(wrap);
+}
+
+function targetLabel(target) {
+  return CHAT_TARGET_LABELS[target] || formatCell(target);
+}
+
+function proposalStatusLine(proposal) {
+  const status = CHAT_STATUS_LABELS[proposal.status] || formatCell(proposal.status);
+  return createEl("p", "proposal-status", `${formatCell(proposal.proposal_id)} ${targetLabel(proposal.target)} ${status}`);
+}
+
+function proposalApplyBtn(runId, proposal) {
+  const btn = createEl("button", "primary", chatApplyPid === proposal.proposal_id ? "検証を再実行中です…" : "反映して検証を再実行する");
+  btn.type = "button";
+  btn.disabled = chatBusy || chatApplyPid !== null;
+  btn.addEventListener("click", () => { void postProposalAction(runId, proposal.proposal_id, "apply"); });
+  return btn;
+}
+
+function proposalRejectBtn(runId, proposal) {
+  const btn = createEl("button", "", "破棄する");
+  btn.type = "button";
+  btn.disabled = chatBusy || chatApplyPid !== null;
+  btn.addEventListener("click", () => { void postProposalAction(runId, proposal.proposal_id, "reject"); });
+  return btn;
+}
+
+function proposalCardEl(runId, proposal) {
+  const card = createEl("div", "proposal-card");
+  card.append(createEl("h4", "", `${formatCell(proposal.proposal_id)} ${targetLabel(proposal.target)}`));
+  card.append(createEl("p", "proposal-summary", formatCell(proposal.summary)));
+  card.append(createEl("p", "proposal-instruction", formatCell(proposal.instruction)));
+  const actions = createEl("div", "proposal-actions");
+  actions.append(proposalApplyBtn(runId, proposal));
+  actions.append(proposalRejectBtn(runId, proposal));
+  card.append(actions);
+  return card;
+}
+
+function renderProposals(container, runId, proposals) {
+  const list = (Array.isArray(proposals) ? proposals : []).filter(isRecord);
+  container.append(createEl("h3", "section-title", "修正提案"));
+  if (list.length === 0) {
+    container.append(missingEl("提案はまだありません"));
+    return;
+  }
+  for (const proposal of list) container.append(proposal.status === "pending" ? proposalCardEl(runId, proposal) : proposalStatusLine(proposal));
+}
+
+function chatTextarea() {
+  const textarea = document.createElement("textarea");
+  textarea.id = "chat-input";
+  textarea.rows = 3;
+  textarea.placeholder = "runの内容について質問する、または修正指示を入力してください";
+  textarea.value = chatDraft;
+  textarea.disabled = chatBusy;
+  textarea.addEventListener("input", () => { chatDraft = textarea.value; });
+  return textarea;
+}
+
+function chatInputRow(runId) {
+  const textarea = chatTextarea();
+  const sendBtn = createEl("button", "primary", chatBusy ? "送信中…" : "送信");
+  sendBtn.type = "button";
+  sendBtn.disabled = chatBusy;
+  sendBtn.addEventListener("click", () => { void sendChatMessage(runId, textarea.value); });
+  const row = createEl("div", "chat-input-row");
+  row.append(textarea);
+  row.append(sendBtn);
+  return row;
+}
+
+function renderChatGating(container, runId, manifest, data) {
+  if (!manifest || !CHAT_STATES.has(manifest.status)) {
+    container.append(createEl("p", "empty-note", "この状態のrunではチャットと修正は使えません"));
+    return;
+  }
+  renderProposals(container, runId, data.proposals);
+  if (chatBusy) container.append(createEl("p", "chat-busy", "アシスタントが応答を生成中…"));
+  container.append(chatInputRow(runId));
+}
+
+function renderChatPanel(container, runId, manifest, data) {
+  renderChatMessages(container, data.messages);
+  renderChatGating(container, runId, manifest, data);
+}
+
+async function renderChatTab(container, runId, manifest) {
+  const data = await getJson(`/api/runs/${encodeURIComponent(runId)}/chat`);
+  if (!isCurrent(runId, "chat")) return;
+  renderChatPanel(container, runId, manifest, data);
+}
+
+async function refreshChatPanel(runId) {
+  if (selectedRunId !== runId || activeTab !== "chat" || !detail) return;
+  const container = tabBodyEl("chat");
+  try {
+    const data = await getJson(`/api/runs/${encodeURIComponent(runId)}/chat`);
+    if (selectedRunId !== runId || activeTab !== "chat") return;
+    container.replaceChildren();
+    renderChatPanel(container, runId, detail.manifest, data);
+  } catch (error) {
+    chatErrorText = `チャットの読み込みに失敗しました: ${errorMessage(error)}`;
+  }
+}
+
+async function sendChatMessage(runId, text) {
+  if (chatBusy || text.trim() === "") return;
+  chatBusy = true;
+  chatErrorText = "";
+  chatDraft = "";
+  await refreshChatPanel(runId);
+  try {
+    await postJson(`/api/runs/${encodeURIComponent(runId)}/chat`, { message: text.trim() });
+  } catch (error) {
+    chatErrorText = `送信に失敗しました: ${errorMessage(error)}`;
+  }
+  chatBusy = false;
+  await refreshChatPanel(runId);
+}
+
+async function postProposalAction(runId, pid, action) {
+  if (chatBusy || chatApplyPid !== null) return;
+  chatApplyPid = pid;
+  chatErrorText = "";
+  await refreshChatPanel(runId);
+  try {
+    await postJson(`/api/runs/${encodeURIComponent(runId)}/chat/proposals/${encodeURIComponent(pid)}/${action}`, {});
+    artifactCache.clear();
+  } catch (error) {
+    chatErrorText = `${action === "apply" ? "反映" : "破棄"}に失敗しました: ${errorMessage(error)}`;
+  }
+  chatApplyPid = null;
+  await refreshChatPanel(runId);
+}
+
 const TAB_RENDERERS = {
   overview: (c, _runId, manifest) => renderOverviewTab(c, manifest),
   rules: (c, runId) => renderGenericJsonTab(c, runId, "rules", "rules"),
@@ -510,6 +679,7 @@ const TAB_RENDERERS = {
   validation: (c, runId) => renderValidationTab(c, runId),
   fidelity: (c, runId) => renderFidelityTab(c, runId),
   report: (c, runId) => renderReportTab(c, runId),
+  chat: (c, runId, manifest) => renderChatTab(c, runId, manifest),
 };
 
 async function renderActiveTab() {
@@ -688,6 +858,8 @@ function selectRun(runId) {
   reportPresent = false;
   actionErrorText = "";
   approvalErrorText = "";
+  chatDraft = "";
+  chatErrorText = "";
   approvalErrorEl.hidden = true;
   eventsEl.replaceChildren();
   renderRunLists();

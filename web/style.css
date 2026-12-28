@@ -98,6 +98,23 @@ pre.text-block { white-space: pre-wrap; }
 .section-title { font-size: 14px; margin: 16px 0 6px; }
 .summary-line { font-weight: 600; margin: 0 0 10px; }
 
+.chat-messages { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.chat-msg { border: 1px solid #d8dee8; border-radius: 8px; background: #fff; padding: 8px 12px; max-width: 720px; }
+.chat-msg .chat-msg-head { font-size: 12px; color: #5a6577; margin-bottom: 4px; }
+.chat-msg .chat-msg-body { white-space: pre-wrap; word-break: break-word; }
+.chat-msg.chat-user { background: #eef3fe; border-color: #a9c2f2; align-self: flex-end; }
+.chat-msg.chat-system { background: #fffaf0; border-color: #ecd28a; color: #7a5200; }
+.chat-busy { color: #1c46a5; font-weight: 600; margin: 8px 0; }
+.chat-input-row { display: flex; flex-direction: column; gap: 8px; max-width: 720px; margin-top: 12px; }
+.chat-input-row textarea { font: inherit; padding: 8px; border: 1px solid #b8c2d4; border-radius: 6px; }
+.chat-input-row button { align-self: flex-end; }
+.proposal-card { border: 2px solid #a9c2f2; background: #f5f8fe; border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; max-width: 720px; }
+.proposal-card h4 { margin: 0 0 6px; }
+.proposal-summary { font-weight: 600; margin: 0 0 4px; }
+.proposal-instruction { color: #3c4658; white-space: pre-wrap; margin: 0 0 10px; }
+.proposal-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.proposal-status { color: #5a6577; font-size: 13px; margin: 4px 0; }
+
 .events { font-family: ui-monospace, monospace; font-size: 11px; }
 .event-item { border-bottom: 1px solid #e4e9f1; padding: 6px 2px; }
 .event-item .event-head { font-weight: 700; }

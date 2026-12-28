@@ -1,8 +1,9 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { extname, join } from "node:path";
+import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { firstJsonObjectText } from "../cli/gates.js";
 import { parseManifest, parseRunId, THINKING_LEVELS, type Manifest, type PipelineState } from "../cli/types.js";
 
 type ViewGroup = "running" | "awaiting" | "needs-review" | "failed" | "completed";
@@ -36,7 +37,10 @@ const RUNS_DIR = join(ROOT, "workspace", "runs");
 const UPLOADS_DIR = join(ROOT, "workspace", "uploads");
 const RUN_RE = /^RUN-[A-Za-z0-9-]+$/;
 const SPARQL_RE = /^[A-Za-z0-9._-]+\.rq$/;
+const PROPOSAL_RE = /^PROP-\d+$/;
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+const MAX_CHAT_MESSAGE = 20000;
+const CHAT_STATES: ReadonlySet<PipelineState> = new Set(["COMPLETED", "NEEDS_REVIEW"]);
 const PORT = portOf(process.env.PORT);
 
 interface RunSummary {
@@ -342,6 +346,109 @@ function sendReportResult(res: ServerResponse, runId: string, exitCode: number):
   else sendJson(res, 500, { error: `report failed with exit code ${exitCode}`, runId, exitCode });
 }
 
+interface CliOutput { exitCode: number; stdout: string; stderr: string }
+
+function chatMessagesPath(runId: string): string {
+  return join(runDirOf(runId), "chat", "messages.jsonl");
+}
+
+function chatProposalsDir(runId: string): string {
+  return join(runDirOf(runId), "chat", "proposals");
+}
+
+function parseJsonLine(line: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(line);
+    return isRecordValue(parsed) ? parsed : null;
+  } catch { return null; }
+}
+
+function readJsonlFile(path: string): Record<string, unknown>[] {
+  if (!existsSync(path)) return [];
+  return readFileSync(path, "utf-8").split("\n").filter(Boolean).map(parseJsonLine).filter((r): r is Record<string, unknown> => r !== null);
+}
+
+function proposalNumber(proposal: Record<string, unknown>): number {
+  return Number(String(proposal.proposal_id ?? "").replace(/^PROP-/, ""));
+}
+
+function readProposals(runId: string): Record<string, unknown>[] {
+  const dir = chatProposalsDir(runId);
+  if (!existsSync(dir)) return [];
+  const names = readdirSync(dir).filter((name) => /^PROP-\d+\.json$/.test(name));
+  return names.map((name) => parseJsonLine(readFileSync(join(dir, name), "utf-8"))).filter((r): r is Record<string, unknown> => r !== null)
+    .sort((a, b) => proposalNumber(a) - proposalNumber(b));
+}
+
+function proposalIdOf(ctx: Ctx): string {
+  const pid = segmentAt(ctx, 5);
+  if (!PROPOSAL_RE.test(pid)) throw new HttpError(404, "proposal not found");
+  return pid;
+}
+
+function requireProposal(runId: string, pid: string): void {
+  if (!existsSync(join(chatProposalsDir(runId), `${pid}.json`))) throw new HttpError(404, "proposal not found");
+}
+
+function assertChatAllowed(manifest: Manifest): void {
+  if (!CHAT_STATES.has(manifest.status)) throw new HttpError(409, `chat requires a COMPLETED or NEEDS_REVIEW run (current: ${manifest.status})`);
+}
+
+function chatMessageOf(body: Record<string, unknown>): string {
+  const message = typeof body.message === "string" ? body.message : "";
+  if (message.trim() === "") throw new HttpError(400, "message is required");
+  if (message.length > MAX_CHAT_MESSAGE) throw new HttpError(400, `message exceeds ${MAX_CHAT_MESSAGE} characters`);
+  return message;
+}
+
+function captureOutput(child: ChildProcess): Promise<CliOutput> {
+  return new Promise((resolve, reject) => {
+    const out: string[] = [];
+    const err: string[] = [];
+    child.stdout?.on("data", (chunk: Buffer) => out.push(chunk.toString()));
+    child.stderr?.on("data", (chunk: Buffer) => err.push(chunk.toString()));
+    child.on("error", reject);
+    child.on("close", (code) => resolve({ exitCode: code ?? 1, stdout: out.join(""), stderr: err.join("") }));
+  });
+}
+
+function runChatCli(runId: string, args: string[], stdinText: string): Promise<CliOutput> {
+  const child = spawnTracked(runId, args, "pipe");
+  child.stdin?.on("error", () => undefined);
+  child.stdin?.end(stdinText);
+  return captureOutput(child);
+}
+
+function stderrTail(text: string): string {
+  return text.trim().split("\n").slice(-5).join("\n");
+}
+
+function cliResultJson(stdout: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(firstJsonObjectText(stdout));
+    return isRecordValue(parsed) ? parsed : null;
+  } catch { return null; }
+}
+
+function sendCliResult(res: ServerResponse, output: CliOutput): void {
+  const result = cliResultJson(output.stdout);
+  if (output.exitCode === 0) sendJson(res, 200, result ?? {});
+  else sendJson(res, 502, { error: stderrTail(output.stderr) || `cli exited with code ${output.exitCode}`, result });
+}
+
+function appendChatLine(runId: string, entry: Record<string, unknown>): void {
+  const path = chatMessagesPath(runId);
+  mkdirSync(dirname(path), { recursive: true });
+  appendFileSync(path, `${JSON.stringify({ ts: new Date().toISOString(), ...entry })}\n`);
+}
+
+function rejectProposalFile(runId: string, pid: string): void {
+  const path = join(chatProposalsDir(runId), `${pid}.json`);
+  const proposal = JSON.parse(readFileSync(path, "utf-8")) as Record<string, unknown>;
+  writeFileSync(path, `${JSON.stringify({ ...proposal, status: "rejected" }, null, 2)}\n`);
+  appendChatLine(runId, { role: "system", kind: "apply", proposal_id: pid, result: "rejected" });
+}
+
 async function handleHealth(ctx: Ctx): Promise<boolean> {
   sendJson(ctx.res, 200, { ok: true, activeRunId: activeChild?.runId ?? null });
   return true;
@@ -402,6 +509,42 @@ async function handleReport(ctx: Ctx): Promise<boolean> {
   return true;
 }
 
+async function handleChatGet(ctx: Ctx): Promise<boolean> {
+  const runId = validRunId(ctx);
+  requireManifest(runId);
+  sendJson(ctx.res, 200, { messages: readJsonlFile(chatMessagesPath(runId)), proposals: readProposals(runId) });
+  return true;
+}
+
+async function handleChatPost(ctx: Ctx): Promise<boolean> {
+  const runId = validRunId(ctx);
+  const message = chatMessageOf(await parseObjectBody(ctx.req));
+  assertNoActive();
+  assertChatAllowed(requireManifest(runId));
+  sendCliResult(ctx.res, await runChatCli(runId, ["chat", runId], message));
+  return true;
+}
+
+async function handleProposalApply(ctx: Ctx): Promise<boolean> {
+  const runId = validRunId(ctx);
+  const pid = proposalIdOf(ctx);
+  requireProposal(runId, pid);
+  assertNoActive();
+  assertChatAllowed(requireManifest(runId));
+  sendCliResult(ctx.res, await runChatCli(runId, ["apply-revision", runId, pid], ""));
+  return true;
+}
+
+async function handleProposalReject(ctx: Ctx): Promise<boolean> {
+  const runId = validRunId(ctx);
+  const pid = proposalIdOf(ctx);
+  requireManifest(runId);
+  requireProposal(runId, pid);
+  rejectProposalFile(runId, pid);
+  sendJson(ctx.res, 200, { proposal_id: pid, status: "rejected" });
+  return true;
+}
+
 async function handleStatic(ctx: Ctx): Promise<boolean> {
   const file = STATIC_FILES[ctx.pathname];
   if (!file) return false;
@@ -424,6 +567,10 @@ const ROUTES: Route[] = [
   { matches: (c) => routeMatches(c, "POST", ["api", "runs", "", "resume"]), run: handleResume },
   { matches: (c) => routeMatches(c, "POST", ["api", "runs", "", "approve"]), run: handleApprove },
   { matches: (c) => routeMatches(c, "POST", ["api", "runs", "", "report"]), run: handleReport },
+  { matches: (c) => routeMatches(c, "GET", ["api", "runs", "", "chat"]), run: handleChatGet },
+  { matches: (c) => routeMatches(c, "POST", ["api", "runs", "", "chat"]), run: handleChatPost },
+  { matches: (c) => routeMatches(c, "POST", ["api", "runs", "", "chat", "proposals", "", "apply"]), run: handleProposalApply },
+  { matches: (c) => routeMatches(c, "POST", ["api", "runs", "", "chat", "proposals", "", "reject"]), run: handleProposalReject },
 ];
 
 async function dispatch(ctx: Ctx): Promise<boolean> {
