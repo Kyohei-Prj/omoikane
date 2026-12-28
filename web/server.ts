@@ -5,6 +5,7 @@ import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { firstJsonObjectText } from "../cli/gates.js";
 import { parseManifest, parseRunId, THINKING_LEVELS, type Manifest, type PipelineState } from "../cli/types.js";
+import { allocateProjectId, dateStamp, listProjects, PROJECT_ID_RE, readProject, writeProject, type Project } from "./projects.js";
 
 type ViewGroup = "running" | "awaiting" | "needs-review" | "failed" | "completed";
 
@@ -28,13 +29,24 @@ const ARTIFACTS: Record<string, { rel: string; contentType: string }> = {
   report: { rel: "report/report.md", contentType: "text/plain; charset=utf-8" },
   review: { rel: "review/review.json", contentType: "application/json; charset=utf-8" },
 };
-const STATIC_FILES: Record<string, string> = { "/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css" };
-const STATIC_TYPES: Record<string, string> = { "index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8" };
+const STATIC_FILES: Record<string, { file: string; type: string }> = {
+  "/": { file: "studio.html", type: "text/html; charset=utf-8" },
+  "/index.html": { file: "studio.html", type: "text/html; charset=utf-8" },
+  "/console": { file: "index.html", type: "text/html; charset=utf-8" },
+  "/app.js": { file: "app.js", type: "text/javascript; charset=utf-8" },
+  "/style.css": { file: "style.css", type: "text/css; charset=utf-8" },
+};
+const DIST_FILES: Record<string, { file: string; type: string }> = {
+  "/ui/app.js": { file: "app.js", type: "text/javascript; charset=utf-8" },
+  "/ui/app.css": { file: "app.css", type: "text/css; charset=utf-8" },
+};
 const ALLOWED_EXTS: ReadonlySet<string> = new Set([".md", ".markdown", ".txt", ".pdf", ".docx"]);
 const ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const WEB_DIR = join(ROOT, "web");
+const DIST_DIR = join(WEB_DIR, "dist");
 const RUNS_DIR = join(ROOT, "workspace", "runs");
 const UPLOADS_DIR = join(ROOT, "workspace", "uploads");
+const PROJECTS_DIR = join(ROOT, "workspace", "projects");
 const RUN_RE = /^RUN-[A-Za-z0-9-]+$/;
 const SPARQL_RE = /^[A-Za-z0-9._-]+\.rq$/;
 const PROPOSAL_RE = /^PROP-\d+$/;
@@ -242,11 +254,6 @@ function sanitizedName(filename: string): string {
   const base = filename.split(/[\\/]/).pop() ?? "";
   const clean = base.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "");
   return clean === "" ? "upload" : clean;
-}
-
-function dateStamp(): string {
-  const now = new Date();
-  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("");
 }
 
 function existingRunNumbers(pattern: RegExp): number[] {
@@ -545,11 +552,107 @@ async function handleProposalReject(ctx: Ctx): Promise<boolean> {
   return true;
 }
 
-async function handleStatic(ctx: Ctx): Promise<boolean> {
-  const file = STATIC_FILES[ctx.pathname];
-  if (!file) return false;
-  serveFile(ctx.res, join(WEB_DIR, file), STATIC_TYPES[file] ?? "text/plain; charset=utf-8");
+interface ArtifactCounts {
+  rules: number | null; cqs: number | null; glossary: number | null; axioms: number | null;
+  validation_passed: boolean | null; fidelity_passed: boolean | null;
+}
+interface ProjectSummary { project: Project; runs: RunSummary[]; counts: ArtifactCounts | null }
+
+function readRunJsonFile(runId: string, rel: string): unknown {
+  try { return JSON.parse(readFileSync(join(runDirOf(runId), rel), "utf-8")) as unknown; } catch { return undefined; }
+}
+
+function countOf(data: unknown): number | null {
+  return Array.isArray(data) ? data.length : null;
+}
+
+function passedOf(data: unknown): boolean | null {
+  const passed = data !== null && typeof data === "object" ? (data as { passed?: unknown }).passed : undefined;
+  return typeof passed === "boolean" ? passed : null;
+}
+
+function countsOfRun(runId: string): ArtifactCounts | null {
+  const rules = countOf(readRunJsonFile(runId, "rules/rules.json"));
+  if (rules === null) return null;
+  return {
+    rules,
+    cqs: countOf(readRunJsonFile(runId, "cqs/cqs.json")),
+    glossary: countOf(readRunJsonFile(runId, "terminology/glossary.json")),
+    axioms: countOf(readRunJsonFile(runId, "ontology/assertions.json")),
+    validation_passed: passedOf(readRunJsonFile(runId, "validation/final/validation.json")),
+    fidelity_passed: passedOf(readRunJsonFile(runId, "fidelity/fidelity.json")),
+  };
+}
+
+function summariesOfRuns(project: Project): RunSummary[] {
+  return project.run_ids.flatMap((runId) => {
+    const manifest = readManifestMaybe(runId);
+    return manifest === null ? [] : [summaryOf(manifest)];
+  });
+}
+
+function projectSummary(project: Project): ProjectSummary {
+  const latest = project.run_ids.at(-1);
+  return { project, runs: summariesOfRuns(project), counts: latest === undefined ? null : countsOfRun(latest) };
+}
+
+function projectIdOf(ctx: Ctx): string {
+  const projectId = ctx.segments[2] ?? "";
+  if (!PROJECT_ID_RE.test(projectId)) throw new HttpError(404, "project not found");
+  return projectId;
+}
+
+function requireProject(projectId: string): Project {
+  const project = readProject(PROJECTS_DIR, projectId);
+  if (!project) throw new HttpError(404, "project not found");
+  return project;
+}
+
+function descriptionOf(body: Record<string, unknown>): string {
+  return typeof body.description === "string" ? body.description : "";
+}
+
+function writeNewProject(name: string, description: string, documents: string[], runId: string): Project {
+  const project = { project_id: allocateProjectId(PROJECTS_DIR), name, description, documents, run_ids: [runId], created_at: new Date().toISOString() };
+  writeProject(PROJECTS_DIR, project);
+  return project;
+}
+
+async function handleListProjects(ctx: Ctx): Promise<boolean> {
+  sendJson(ctx.res, 200, listProjects(PROJECTS_DIR).map(projectSummary));
   return true;
+}
+
+async function handleGetProject(ctx: Ctx): Promise<boolean> {
+  sendJson(ctx.res, 200, projectSummary(requireProject(projectIdOf(ctx))));
+  return true;
+}
+
+async function handleCreateProject(ctx: Ctx): Promise<boolean> {
+  assertNoActive();
+  const body = await parseObjectBody(ctx.req);
+  const name = requiredString(body, "name");
+  const upload = uploadFileOf(body);
+  const runId = allocateRunId();
+  const absPath = writeUpload(runId, upload);
+  const project = writeNewProject(name, descriptionOf(body), [upload.filename], runId);
+  spawnTracked(runId, runArgs({ runId, absPath, thinking: thinkingOf(body.thinking) }), "ignore");
+  sendJson(ctx.res, 201, { projectId: project.project_id, runId });
+  return true;
+}
+
+async function handleStatic(ctx: Ctx): Promise<boolean> {
+  const found = staticEntryOf(ctx.pathname);
+  if (!found) return false;
+  serveFile(ctx.res, join(found.dir, found.entry.file), found.entry.type);
+  return true;
+}
+
+function staticEntryOf(pathname: string): { dir: string; entry: { file: string; type: string } } | null {
+  const web = STATIC_FILES[pathname];
+  if (web) return { dir: WEB_DIR, entry: web };
+  const dist = DIST_FILES[pathname];
+  return dist ? { dir: DIST_DIR, entry: dist } : null;
 }
 
 function routeMatches(ctx: Ctx, method: string, pattern: readonly string[]): boolean {
@@ -557,8 +660,11 @@ function routeMatches(ctx: Ctx, method: string, pattern: readonly string[]): boo
 }
 
 const ROUTES: Route[] = [
-  { matches: (c) => c.req.method === "GET" && STATIC_FILES[c.pathname] !== undefined, run: handleStatic },
+  { matches: (c) => c.req.method === "GET" && staticEntryOf(c.pathname) !== null, run: handleStatic },
   { matches: (c) => routeMatches(c, "GET", ["api", "health"]), run: handleHealth },
+  { matches: (c) => routeMatches(c, "GET", ["api", "projects"]), run: handleListProjects },
+  { matches: (c) => routeMatches(c, "POST", ["api", "projects"]), run: handleCreateProject },
+  { matches: (c) => routeMatches(c, "GET", ["api", "projects", ""]), run: handleGetProject },
   { matches: (c) => routeMatches(c, "GET", ["api", "runs"]), run: handleListRuns },
   { matches: (c) => routeMatches(c, "POST", ["api", "runs"]), run: handleCreateRun },
   { matches: (c) => routeMatches(c, "GET", ["api", "runs", ""]), run: handleRunDetail },

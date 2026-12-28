@@ -4,11 +4,12 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
+    "jsx": "react-jsx",
     "types": ["node"],
     "noEmit": true,
     "esModuleInterop": true,
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true
   },
-  "include": ["cli/**/*.ts", "web/**/*.ts"]
+  "include": ["cli/**/*.ts", "web/**/*.ts", "web/ui/**/*.tsx"]
 }
