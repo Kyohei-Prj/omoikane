@@ -1,6 +1,6 @@
 import { appendFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { mustRunPython, parseReplyObject, readRunJson, readRunText, repoPath, runPath, runValidationIteration, schemaGate, writeRunJson } from "./gates.js";
+import { mustRunPython, parseReplyObject, readRunJson, readRunText, repoPath, runPath, runPython, runValidationIteration, schemaGate, writeRunJson, type PythonResult } from "./gates.js";
 import { arrayReply, persistSparql } from "./stages.js";
 import { asRecord, asString, parseManifest, type JsonRecord, type Manifest, type PipelineCtx } from "./types.js";
 
@@ -168,11 +168,31 @@ async function replaceArtifact(ctx: PipelineCtx, proposal: Proposal, key: string
   await mustRunPython(ctx, "scripts/check_references.py", [ctx.runDir], `chat-check-references-${proposal.proposal_id}`);
 }
 
+function provenanceErrorLines(result: PythonResult): string[] {
+  return result.stderr.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+}
+
+async function provenanceBaseline(ctx: PipelineCtx, proposal: Proposal): Promise<string[]> {
+  const result = await runPython(ctx, "scripts/check_provenance.py", [ctx.runDir], `chat-provenance-baseline-${proposal.proposal_id}`);
+  return provenanceErrorLines(result);
+}
+
+// Legacy runs may already fail whole-run gates; a revision only owns errors it introduces.
+async function provenanceGate(ctx: PipelineCtx, proposal: Proposal, baseline: string[]): Promise<void> {
+  const result = await runPython(ctx, "scripts/check_provenance.py", [ctx.runDir], `chat-check-provenance-${proposal.proposal_id}`);
+  if (result.exitCode === 0) return;
+  const known = new Set(baseline);
+  const fresh = provenanceErrorLines(result).filter((line) => !known.has(line));
+  if (fresh.length === 0) return;
+  throw new Error(`check_provenance: revision introduced ${fresh.length} new error(s):\n${fresh.join("\n")}`);
+}
+
 async function applyOntology(ctx: PipelineCtx, proposal: Proposal): Promise<void> {
   const patchRel = `logs/chat-patch-${proposal.proposal_id}.json`;
   writeRunJson(ctx, patchRel, proposal.payload);
+  const baseline = await provenanceBaseline(ctx, proposal);
   await mustRunPython(ctx, "scripts/apply_repair.py", [ctx.runDir, runPath(ctx, patchRel)], `chat-apply-ontology-${proposal.proposal_id}`);
-  await mustRunPython(ctx, "scripts/check_provenance.py", [ctx.runDir], `chat-check-provenance-${proposal.proposal_id}`);
+  await provenanceGate(ctx, proposal, baseline);
   await mustRunPython(ctx, "scripts/rdf/parse_turtle.py", [runPath(ctx, "ontology/ontology.ttl")], `chat-parse-turtle-${proposal.proposal_id}`);
 }
 
