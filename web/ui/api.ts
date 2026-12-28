@@ -35,6 +35,20 @@ export interface ProjectSummary {
   counts: ArtifactCounts | null;
 }
 
+export interface RunChat {
+  messages: ChatMessage[];
+  proposals: ProposalRecord[];
+}
+
+export interface ChatMessage {
+  ts: string; role: string; kind: string; text?: string; proposal_id?: string;
+  result?: string; iteration?: string | number; passed?: boolean; summary?: string;
+}
+
+export interface ProposalRecord {
+  proposal_id: string; status: string; instruction: string; summary: string; target: string; result?: string;
+}
+
 export interface RunDetail {
   manifest: Manifest;
   events: Record<string, unknown>[];
@@ -155,6 +169,10 @@ function postJson<T>(url: string, body: unknown): Promise<T> {
 export const api = {
   listRuns: () => requestJson<RunSummary[]>("/api/runs"),
   runDetail: (runId: string) => requestJson<RunDetail>(`/api/runs/${encodeURIComponent(runId)}`),
+  chat: (runId: string) => requestJson<RunChat>(`/api/runs/${encodeURIComponent(runId)}/chat`),
+  sendChat: (runId: string, message: string) => postJson<Record<string, unknown>>(`/api/runs/${encodeURIComponent(runId)}/chat`, { message }),
+  applyProposal: (runId: string, pid: string) => postJson<Record<string, unknown>>(`/api/runs/${encodeURIComponent(runId)}/chat/proposals/${encodeURIComponent(pid)}/apply`, {}),
+  rejectProposal: (runId: string, pid: string) => postJson<Record<string, unknown>>(`/api/runs/${encodeURIComponent(runId)}/chat/proposals/${encodeURIComponent(pid)}/reject`, {}),
   resumeRun: (runId: string) => postJson<{ runId: string }>(`/api/runs/${encodeURIComponent(runId)}/resume`, {}),
   reportRun: (runId: string) => postJson<{ runId: string }>(`/api/runs/${encodeURIComponent(runId)}/report`, {}),
   approveRun: (runId: string, answers: string[]) => postJson<{ runId: string }>(`/api/runs/${encodeURIComponent(runId)}/approve`, { answers }),

@@ -3,6 +3,7 @@ import { api, artifactUrl, type ReviewData, type ReviewItem } from "../api.js";
 import { CountStat, ErrorNote, PageHeader, PassFail, StatusBadge } from "../components.js";
 import { errorText, useFetch } from "../hooks.js";
 import { ARTIFACT_LINKS, REPORT_LINK, STAGE_ARTIFACTS, STAGE_LABELS, STAGE_ORDER, STATE_LABELS, TERMINAL_STATES } from "../states.js";
+import { RunChatPanel } from "./run-chat.js";
 import type { ArtifactCounts } from "../api.js";
 import type { Manifest, PipelineState } from "../../../cli/types.js";
 
@@ -21,6 +22,7 @@ export function RunPage({ runId }: { runId: string }): ReactNode {
       <StageProgress manifest={manifest} />
       {TERMINAL_STATES.has(manifest.status) && counts !== null && <CompletionSummary counts={counts} />}
       {counts === null && TERMINAL_STATES.has(manifest.status) && <p className="hint">生成成果物はまだありません。</p>}
+      <RunChatPanel runId={manifest.run_id} status={manifest.status} />
       <ArtifactLinks manifest={manifest} />
       <EventLog events={events} />
     </>
