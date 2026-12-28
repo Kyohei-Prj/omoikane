@@ -129,11 +129,3 @@ const VERSION_FILE_FAMILIES: Record<string, { dir: string; base: string }> = {
   ontology: { dir: "ontology", base: "ontology.ttl" },
   queries: { dir: "sparql", base: "queries.json" },
 };
-
-export const VERSION_FAMILY_LABELS: Record<string, string> = {
-  rules: "業務ルール",
-  cqs: "業務上の質問",
-  glossary: "用語",
-  ontology: "オントロジー (TTL)",
-  queries: "質問への回答方法",
-};
