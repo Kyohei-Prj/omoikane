@@ -64,6 +64,7 @@ const MAX_DESCRIPTION_LENGTH = 2000;
 const ISSUE_ID_RE = /^ISSUE-[A-Za-z0-9-]+$/;
 const CHAT_STATES: ReadonlySet<PipelineState> = new Set(["COMPLETED", "NEEDS_REVIEW"]);
 const VERSION_ID_RE = /^V-[A-Za-z0-9-]+$/;
+const MAX_ANALYSIS_TTL_BYTES = 256 * 1024;
 const PORT = portOf(process.env.PORT);
 
 interface RunSummary {
@@ -926,9 +927,25 @@ async function analyzeOrFail(projectId: string, record: ImportRecord, runId: str
 
 async function runSemanticAnalysis(projectId: string, record: ImportRecord, runId: string, currentTtl: string): Promise<AnalysisResult> {
   const importedTtl = importTtlPath(PROJECTS_DIR, projectId, record.import_id);
-  const packet = { import_id: record.import_id, run_id: runId, structural_diff: structuralDiff(projectId, record, currentTtl), current_ttl: readFileSync(currentTtl, "utf-8"), imported_ttl: readFileSync(importedTtl, "utf-8") };
+  const packet = analysisPacket(projectId, record, runId, currentTtl, importedTtl);
   const { model, text } = await requestAnalysis(readSettings(SETTINGS_FILE), analysisPrompt(ROOT, packet));
   return saveAnalysis(projectId, record.import_id, runId, model, text);
+}
+
+function analysisPacket(projectId: string, record: ImportRecord, runId: string, currentTtl: string, importedTtl: string): Record<string, unknown> {
+  return {
+    import_id: record.import_id,
+    run_id: runId,
+    structural_diff: structuralDiff(projectId, record, currentTtl),
+    current_ttl: readTtlWithinCap(currentTtl, "current_ttl"),
+    imported_ttl: readTtlWithinCap(importedTtl, "imported_ttl"),
+  };
+}
+
+function readTtlWithinCap(path: string, label: string): string {
+  const text = readFileSync(path, "utf-8");
+  if (Buffer.byteLength(text, "utf-8") > MAX_ANALYSIS_TTL_BYTES) throw new HttpError(413, `${label} exceeds ${MAX_ANALYSIS_TTL_BYTES} bytes for analysis`);
+  return text;
 }
 
 function saveAnalysis(projectId: string, importId: string, runId: string, model: string, text: string): AnalysisResult {

@@ -126,7 +126,8 @@ function AnalysisPanel({ projectId, importId, runId }: { projectId: string; impo
         {analysis !== null && <span className="hint">{formatDateTime(analysis.created_at)} / {analysis.model} / 比較Run: {analysis.run_id}</span>}
       </div>
       {error !== null && <ErrorNote message={error} />}
-      {analysis === null && !busy && <p className="hint">分析結果はありません。「分析を実行」で構造差分と両方のTTLをAIに渡し、結果を保存します。</p>}
+      {saved.loading && <p className="hint">読み込み中…</p>}
+      {!saved.loading && analysis === null && !busy && <p className="hint">分析結果はありません。「分析を実行」で構造差分と両方のTTLをAIに渡し、結果を保存します。</p>}
       {analysis !== null && analysis.findings.length === 0 && <p className="hint">意味的変化は検出されませんでした（構造的な差分のみ）。</p>}
       {analysis !== null && analysis.findings.length > 0 && (
         <table className="data">

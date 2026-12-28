@@ -94,6 +94,7 @@ bun run web    # フロントエンドをビルドして起動。既定 http://l
 - プロジェクトは `workspace/projects/*/project.json`、Issue・Version・外部TTLインポートは同じく配下の `issues/`・`versions/`・`imports/`、設定は `workspace/settings.json`、変更履歴は run 配下 `chat/changesets/` に保存されます（いずれもGit管理外）。manifest はパイプライン外から書き換えません
 - 旧Runコンソール（`/console`）は削除済みです。すべて新UIで完結します
 - Web server は CLI を subprocess として起動します。同時実行できる run は1つです
+- Web server は既定で全インターフェースにリッスンし、APIは認証なしです。信頼できないネットワークには公開しないでください
 - サーバ起動後に `node scripts/acceptance-web.mjs` を実行すると、API・Version・インポート・冪等性・gate・設定・自動遷移・解析の受け入れチェック（28項目）を回せます。既定のチェック対象は `PROJ-20261228-002` / `RUN-20261228-005` です。別データでは `WEB_BASE` / `WEB_PROJECT` / `WEB_RUN` 環境変数で上書きしてください
 - データベースはありません。run の一覧は `workspace/runs/*/manifest.json` から導出します
 

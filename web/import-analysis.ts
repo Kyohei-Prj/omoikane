@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { firstJsonObjectText } from "../cli/gates.js";
 import { CLI_DEFAULTS } from "../cli/types.js";
@@ -30,8 +30,11 @@ export function readAnalysis(projectsDir: string, projectId: string, importId: s
 }
 
 export function writeAnalysis(projectsDir: string, projectId: string, importId: string, result: AnalysisResult): void {
-  mkdirSync(importsDir(projectsDir, projectId), { recursive: true });
-  writeFileSync(analysisPath(projectsDir, projectId, importId), `${JSON.stringify(result, null, 2)}\n`);
+  const dir = importsDir(projectsDir, projectId);
+  mkdirSync(dir, { recursive: true });
+  const path = analysisPath(projectsDir, projectId, importId);
+  writeFileSync(`${path}.tmp`, `${JSON.stringify(result, null, 2)}\n`);
+  renameSync(`${path}.tmp`, path);
 }
 
 export function analysisPrompt(repoRoot: string, packet: Record<string, unknown>): string {
@@ -46,7 +49,7 @@ export async function requestAnalysis(settings: Settings, userText: string): Pro
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ model, messages: [{ role: "user", content: userText }], temperature: 0 }),
-    signal: AbortSignal.timeout(settings.timeoutMs ?? ANALYSIS_TIMEOUT_MS),
+    signal: AbortSignal.timeout(Math.min(settings.timeoutMs ?? ANALYSIS_TIMEOUT_MS, ANALYSIS_TIMEOUT_MS)),
   });
   if (!response.ok) throw new Error(`LLM request failed: ${response.status}`);
   const data = await response.json() as { choices?: { message?: { content?: string } }[] };

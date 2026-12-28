@@ -2,14 +2,7 @@ import { useEffect, useState, type ChangeEvent, type ReactNode } from "react";
 import { api } from "../api.js";
 import { ErrorNote, PageHeader } from "../components.js";
 import { errorText, useFetch } from "../hooks.js";
-import { THINKING_LEVELS } from "../../../cli/types.js";
-
-const CLI_DEFAULTS = {
-  baseUrl: "http://localhost:9931/v1",
-  model: "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL",
-  contextWindow: "",
-  timeoutMs: "1800000",
-};
+import { CLI_DEFAULTS, THINKING_LEVELS } from "../../../cli/types.js";
 
 type FormState = { baseUrl: string; model: string; contextWindow: string; thinking: string; timeoutMs: string };
 
@@ -55,8 +48,8 @@ export function SettingsPage(): ReactNode {
             {THINKING_LEVELS.map((level) => <option key={level} value={level}>{level}</option>)}
           </select>
         </label>
-        <Field label="コンテキストウィンドウ（トークン数）" value={form.contextWindow} placeholder={CLI_DEFAULTS.contextWindow || "自動"} onChange={set("contextWindow")} type="number" />
-        <Field label="タイムアウト（ミリ秒）" value={form.timeoutMs} placeholder={CLI_DEFAULTS.timeoutMs} onChange={set("timeoutMs")} type="number" />
+        <Field label="コンテキストウィンドウ（トークン数）" value={form.contextWindow} placeholder="自動" onChange={set("contextWindow")} type="number" />
+        <Field label="タイムアウト（ミリ秒）" value={form.timeoutMs} placeholder={String(CLI_DEFAULTS.timeoutMs)} onChange={set("timeoutMs")} type="number" />
         <div className="actions-row">
           <button type="button" disabled={busy} onClick={() => void save()}>{busy ? "保存中…" : "保存"}</button>
           {saved && <span className="hint">保存しました。次の実行から適用されます。</span>}
