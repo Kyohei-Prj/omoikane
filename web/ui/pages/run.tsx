@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { api, artifactUrl, type ReviewData, type ReviewItem } from "../api.js";
 import { CountStat, ErrorNote, PageHeader, PassFail, StatusBadge } from "../components.js";
 import { errorText, useFetch } from "../hooks.js";
-import { ARTIFACT_LINKS, STAGE_ARTIFACTS, STAGE_LABELS, STAGE_ORDER, STATE_LABELS, TERMINAL_STATES } from "../states.js";
+import { ARTIFACT_LINKS, REPORT_LINK, STAGE_ARTIFACTS, STAGE_LABELS, STAGE_ORDER, STATE_LABELS, TERMINAL_STATES } from "../states.js";
 import type { ArtifactCounts } from "../api.js";
 import type { Manifest, PipelineState } from "../../../cli/types.js";
 
@@ -43,12 +43,13 @@ function RunActions({ manifest, active }: { manifest: Manifest; active: boolean 
   };
   const resumable = !TERMINAL_STATES.has(manifest.status);
   const has = (key: string) => manifest.artifacts[key] !== undefined;
+  const reportAvailable = has("report") || TERMINAL_STATES.has(manifest.status);
   return (
     <div className="actions-row">
       {resumable && <button type="button" disabled={busy !== null || active} onClick={() => void act("resume", () => api.resumeRun(manifest.run_id))}>{busy === "resume" ? "再開中…" : "再開する"}</button>}
       <button type="button" disabled={busy !== null} onClick={() => void act("report", () => api.reportRun(manifest.run_id))}>{busy === "report" ? "再生成中…" : "レポートを再生成する"}</button>
       {has("ontology_ttl") && <a className="button" href={artifactUrl(manifest.run_id, "ttl")} download>TTLをダウンロード</a>}
-      {has("report") && <a className="button" href={artifactUrl(manifest.run_id, "report")} download>レポートをダウンロード</a>}
+      {reportAvailable && <a className="button" href={artifactUrl(manifest.run_id, "report")} download>レポートをダウンロード</a>}
       {active && <span className="hint">実行中です。状態は自動的に更新されます。</span>}
       {error !== null && <ErrorNote message={error} />}
     </div>
@@ -114,11 +115,12 @@ function CompletionSummary({ counts }: { counts: ArtifactCounts }): ReactNode {
 }
 
 function ArtifactLinks({ manifest }: { manifest: Manifest }): ReactNode {
-  const available = ARTIFACT_LINKS.filter(({ key }) => manifest.artifacts[key] !== undefined);
-  if (available.length === 0) return null;
+  const links = ARTIFACT_LINKS.filter(({ manifestKey }) => manifest.artifacts[manifestKey] !== undefined);
+  const withReport = TERMINAL_STATES.has(manifest.status) ? [...links, REPORT_LINK] : links;
+  if (withReport.length === 0) return null;
   return (
     <div className="artifact-links" aria-label="成果物">
-      {available.map(({ key, label }) => <a key={key} href={artifactUrl(manifest.run_id, key)}>{label}</a>)}
+      {withReport.map(({ serveKey, label }) => <a key={serveKey} href={artifactUrl(manifest.run_id, serveKey)}>{label}</a>)}
     </div>
   );
 }
@@ -135,7 +137,7 @@ function EventLog({ events }: { events: Record<string, unknown>[] }): ReactNode 
 
 function ReviewPanel({ runId }: { runId: string }): ReactNode {
   const review = useFetch(() => api.loadReview(runId));
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, string>>(() => loadDrafts(runId));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (review.data === null) return review.error !== null ? <ErrorNote message={review.error} /> : <div className="card">レビュー項目を読み込み中…</div>;
@@ -146,16 +148,29 @@ function ReviewPanel({ runId }: { runId: string }): ReactNode {
     setError(null);
     try {
       await api.approveRun(runId, answers);
+      sessionStorage.removeItem(draftsKey(runId));
     } catch (approveError) {
       setError(errorText(approveError));
     } finally {
       setBusy(false);
     }
   };
+  const updateDraft = (itemId: string, value: string) => {
+    setDrafts((prev) => {
+      const next = { ...prev, [itemId]: value };
+      sessionStorage.setItem(draftsKey(runId), JSON.stringify(next));
+      return next;
+    });
+  };
+  const approveAllUnspecified = () => {
+    const hasDrafts = Object.values(drafts).some((value) => value.trim() !== "");
+    if (hasDrafts && !window.confirm("入力済みの回答があります。全件UNSPECIFIEDで承認すると破棄されます。続行しますか？")) return;
+    void submit([]);
+  };
   return (
     <section className="card" style={{ marginBottom: 16 }} aria-label="業務上の判断">
       <strong>業務上の判断を確認しています</strong>
-      <p className="hint">AIが判断できない曖昧点です。回答できない項目は空欄のままで「未規定（UNSPECIFIED）」として承認されます。</p>
+      <p className="hint">AIが判断できない曖昧点です。回答できない項目は空欄のままで「未規定（UNSPECIFIED）」として承認されます。入力済みの回答はブラウザ内に保存され、ページを離れても戻せます。</p>
       {asked.length === 0 && <p>確認項目はありません。そのまま承認できます。</p>}
       {asked.map((item) => (
         <div className="review-item" key={item.item_id}>
@@ -175,7 +190,7 @@ function ReviewPanel({ runId }: { runId: string }): ReactNode {
               rows={2}
               value={drafts[item.item_id] ?? ""}
               placeholder="未規定 (UNSPECIFIED)"
-              onChange={(event) => setDrafts((prev) => ({ ...prev, [item.item_id]: event.target.value }))}
+              onChange={(event) => updateDraft(item.item_id, event.target.value)}
             />
           </div>
         </div>
@@ -184,7 +199,7 @@ function ReviewPanel({ runId }: { runId: string }): ReactNode {
       <div className="wizard-actions">
         <span className="hint">未回答: {unanswered}件 / 確認項目: {asked.length}件</span>
         <div style={{ display: "flex", gap: 8 }}>
-          <button type="button" disabled={busy} onClick={() => void submit([])}>全件UNSPECIFIEDで承認する</button>
+          <button type="button" disabled={busy} onClick={approveAllUnspecified}>全件UNSPECIFIEDで承認する</button>
           <button type="button" className="primary" disabled={busy} onClick={() => void submit(asked.map((item) => drafts[item.item_id] ?? ""))}>
             {busy ? "送信中…" : "回答して次へ進む"}
           </button>
@@ -196,4 +211,17 @@ function ReviewPanel({ runId }: { runId: string }): ReactNode {
 
 function askedItemsOf(review: ReviewData): ReviewItem[] {
   return review.items.filter((item) => Array.isArray(item.judgment_questions) && item.judgment_questions.length > 0);
+}
+
+function draftsKey(runId: string): string {
+  return `review-drafts-${runId}`;
+}
+
+function loadDrafts(runId: string): Record<string, string> {
+  try {
+    const stored = JSON.parse(sessionStorage.getItem(draftsKey(runId)) ?? "{}") as unknown;
+    return stored !== null && typeof stored === "object" ? stored as Record<string, string> : {};
+  } catch {
+    return {};
+  }
 }

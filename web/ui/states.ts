@@ -46,17 +46,18 @@ export const STAGE_ARTIFACTS: Partial<Record<PipelineState, string[]>> = {
   COMPLETED: ["report"],
 };
 
-export const ARTIFACT_LINKS: { key: string; label: string }[] = [
-  { key: "rules", label: "業務ルール" },
-  { key: "cqs", label: "業務上の質問" },
-  { key: "glossary", label: "用語" },
-  { key: "assertions", label: "公理の根拠" },
-  { key: "ttl", label: "オントロジー (TTL)" },
-  { key: "queries", label: "質問への回答方法" },
-  { key: "validation", label: "検証結果" },
-  { key: "fidelity", label: "忠実性監査" },
-  { key: "report", label: "レポート" },
+export const ARTIFACT_LINKS: { manifestKey: string; serveKey: string; label: string }[] = [
+  { manifestKey: "rules", serveKey: "rules", label: "業務ルール" },
+  { manifestKey: "cqs", serveKey: "cqs", label: "業務上の質問" },
+  { manifestKey: "glossary", serveKey: "glossary", label: "用語" },
+  { manifestKey: "assertions", serveKey: "assertions", label: "公理の根拠" },
+  { manifestKey: "ontology_ttl", serveKey: "ttl", label: "オントロジー (TTL)" },
+  { manifestKey: "queries", serveKey: "queries", label: "質問への回答方法" },
+  { manifestKey: "validation", serveKey: "validation", label: "検証結果" },
+  { manifestKey: "fidelity", serveKey: "fidelity", label: "忠実性監査" },
 ];
+
+export const REPORT_LINK = { manifestKey: "report", serveKey: "report", label: "レポート" };
 
 export const STAGE_ORDER: PipelineState[] = [
   "INGESTING", "EXTRACTING_RULES", "AWAITING_APPROVAL", "GENERATING_CQ", "DEFINING_TERMS",

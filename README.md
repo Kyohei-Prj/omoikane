@@ -52,7 +52,7 @@ fidelity-auditor が原文とオントロジーを照合し、ズレを findings
 
 ### 完了後
 
-`COMPLETED` と `NEEDS_REVIEW` の run はチャットで成果物への質問と修正指示を受け付けます。修正は提案→確認→反映の3段階で、反映時に検証が再実行されます。詳細は Web Run Console の節を参照してください。
+`COMPLETED` と `NEEDS_REVIEW` の run はチャットで成果物への質問と修正指示を受け付けます。修正は提案→確認→反映の3段階で、反映時に検証が再実行されます。詳細は Web UI の節を参照してください。
 
 ## 要件
 
@@ -80,15 +80,15 @@ run id（`RUN-YYYYMMDD-NNN` 形式）が採番され、成果物が `workspace/r
 
 **パイプライン全体をローカルで動かしたい開発者として**、CLI ですべての工程を駆動し、pytest と typecheck で裏付けたい。
 
-## Web Run Console
+## Web UI（Knowledge Studio）
 
 ```bash
-bun run web    # 既定 http://localhost:4317、ポートは PORT 環境変数で変更
+bun run web    # フロントエンドをビルドして起動。既定 http://localhost:4317、ポートは PORT 環境変数で変更
 ```
 
-- 左レールに run 一覧、中央にステッパーと成果物タブ（ルール、CQ、用語集、オントロジー、SPARQL、検証、忠実性監査、レポート、チャット）、右レールにイベントログがあります
-- 承認の主アクションは「全件UNSPECIFIEDで承認する」です。個別の解釈回答は任意の上書きです
-- `COMPLETED` と `NEEDS_REVIEW` の run ではチャットタブが開きます。質問は通常回答、修正指示は構造化された提案になります
+- `/` が新UI（React）です。ホームからプロジェクトを作成し（業務文書をアップロード）、プロジェクトとRunの状況、初期レビュー、完了サマリーを確認できます
+- プロジェクトは `workspace/projects/*/project.json` に保存されます（Git管理外）。manifest はパイプライン外から書き換えません
+- 旧Runコンソールは `/console` に残しています。新UIがチャットと修正提案（Issue Center・ChangeSet、計画は docs/uiux-redesign-plan.md）をカバーするまで移行期間として併用します
 - Web server は CLI を subprocess として起動します。同時実行できる run は1つです
 - データベースはありません。run の一覧は `workspace/runs/*/manifest.json` から導出します
 
@@ -113,7 +113,7 @@ cli/               TypeScript の dispatch と pi SDK session
 scripts/           Python の決定論的 gate（検証、修復、状態、報告）
 .pi/               工程プロンプト、agent 定義、スキル
 schemas/           成果物それぞれの JSON Schema
-web/               Run Console（Bun の HTTP server と素の JS frontend）
+web/               Knowledge Studio（Bun の HTTP server、React frontend、旧コンソールファイル）
 workspace/runs/    run ごとの成果物と manifest（Git 管理外）
 docs/              設計文書
 ```

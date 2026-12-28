@@ -7,7 +7,7 @@
     "typecheck": "tsc --noEmit",
     "build:web": "bun build web/ui/app.tsx --outdir web/dist --target browser",
     "start": "bun run cli/main.ts",
-    "web": "bun run web/server.ts"
+    "web": "bun run build:web && bun run web/server.ts"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.12.0",

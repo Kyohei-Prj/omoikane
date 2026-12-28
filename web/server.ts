@@ -52,6 +52,8 @@ const SPARQL_RE = /^[A-Za-z0-9._-]+\.rq$/;
 const PROPOSAL_RE = /^PROP-\d+$/;
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 const MAX_CHAT_MESSAGE = 20000;
+const MAX_NAME_LENGTH = 200;
+const MAX_DESCRIPTION_LENGTH = 2000;
 const CHAT_STATES: ReadonlySet<PipelineState> = new Set(["COMPLETED", "NEEDS_REVIEW"]);
 const PORT = portOf(process.env.PORT);
 
@@ -608,10 +610,6 @@ function requireProject(projectId: string): Project {
   return project;
 }
 
-function descriptionOf(body: Record<string, unknown>): string {
-  return typeof body.description === "string" ? body.description : "";
-}
-
 function writeNewProject(name: string, description: string, documents: string[], runId: string): Project {
   const project = { project_id: allocateProjectId(PROJECTS_DIR), name, description, documents, run_ids: [runId], created_at: new Date().toISOString() };
   writeProject(PROJECTS_DIR, project);
@@ -631,14 +629,28 @@ async function handleGetProject(ctx: Ctx): Promise<boolean> {
 async function handleCreateProject(ctx: Ctx): Promise<boolean> {
   assertNoActive();
   const body = await parseObjectBody(ctx.req);
-  const name = requiredString(body, "name");
+  const name = boundedName(body);
+  const thinking = thinkingOf(body.thinking);
+  const description = boundedDescription(body);
   const upload = uploadFileOf(body);
   const runId = allocateRunId();
   const absPath = writeUpload(runId, upload);
-  const project = writeNewProject(name, descriptionOf(body), [upload.filename], runId);
-  spawnTracked(runId, runArgs({ runId, absPath, thinking: thinkingOf(body.thinking) }), "ignore");
+  const project = writeNewProject(name, description, [upload.filename], runId);
+  spawnTracked(runId, runArgs({ runId, absPath, thinking }), "ignore");
   sendJson(ctx.res, 201, { projectId: project.project_id, runId });
   return true;
+}
+
+function boundedName(body: Record<string, unknown>): string {
+  const name = requiredString(body, "name");
+  if (name.length > MAX_NAME_LENGTH) throw new HttpError(400, `name exceeds ${MAX_NAME_LENGTH} characters`);
+  return name;
+}
+
+function boundedDescription(body: Record<string, unknown>): string {
+  const description = typeof body.description === "string" ? body.description : "";
+  if (description.length > MAX_DESCRIPTION_LENGTH) throw new HttpError(400, `description exceeds ${MAX_DESCRIPTION_LENGTH} characters`);
+  return description;
 }
 
 async function handleStatic(ctx: Ctx): Promise<boolean> {
