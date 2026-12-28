@@ -1,0 +1,112 @@
+# UI/UX再設計 実施計画
+
+`docs/redesign-uiux.md`（Knowledge Modeling Studio仕様）を実施計画に落としたもの。
+対象リポジトリの現行実装（Run中心のWebコンソール、13状態manifestパイプライン）の上に、仕様書の画面を段階的に重ねる。
+
+## 基本方針
+
+- パイプライン本体（状態機械・JSON Schema・決定論的gate・Python検証）は変更しない。仕様書「必ず守ること」2番。
+- 状態変更の入口は `transition.py` のまま維持する。Webサーバはmanifestを書き換えない。
+- 既存APIとCLIは互換を保つ。旧コンソールは `/console` として残し、新UIが同等機能を得た時点で削除する。
+- フロントエンドは React + TSX。`bun build` でバンドルし、ビルドツール（Vite等）は追加しない。
+
+## 実装ユニット
+
+| Unit | 内容 | 仕様書の対応 | 状態 |
+| --- | --- | --- | --- |
+| U0 | 本計画文書・データモデル定義 | §12.2 | 完了 |
+| U1 | 基盤: デザインシステム、共通レイアウト（サイドバー・ルーター）、Project データモデルとAPI、ホーム | Phase 1 | 未着手 |
+| U2 | 新規プロジェクト作成ウィザード（3ステップ） | 画面02 | 未着手 |
+| U3 | Runワークスペース（業務用語の進捗表示・初期レビュー・完了サマリー） | 画面03〜05 | 未着手 |
+| U4 | Issue Center（fidelity/validation所見のIssue化、一覧・詳細・原文根拠） | Phase 3〜4 | 計画中 |
+| U5 | AI修正＋ChangeSet（既存chat/apply-revisionの拡張、差分承認） | Phase 5 | 計画中 |
+| U6 | 検証＋Version確定（再検証、Versionスナップショット・比較・復元） | Phase 6 | 計画中 |
+| U7 | 外部TTLインポート（比較モード→Issue化） | Phase 8 | 計画中 |
+
+## データモデル（U0で確定）
+
+### Project
+
+保存先: `workspace/projects/PROJ-YYYYMMDD-NNN/project.json`
+
+```json
+{
+  "project_id": "PROJ-20261228-001",
+  "name": "受発注管理",
+  "description": "業務領域の説明（任意）",
+  "run_ids": ["RUN-20261228-004"],
+  "created_at": "2026-12-28T00:00:00.000Z"
+}
+```
+
+不変条件:
+
+- Runの所属は project.json が単一の真実。manifest には project_id を持たせない（manifestスキーマとPython状態ツールへの波及を避ける）。
+- Project は Run を1つ以上持つ。Runは複数Projectに属さない。
+- 確定済み成果物（Runディレクトリ）はProject操作では変更しない。
+
+### 既存モデルとの関係
+
+Run・成果物・レビュー・チャット提案は現行のまま。仕様書の Issue / ChangeSet / Version / ExternalImport は U4〜U7 で同じ流儀（Run/Project配下のJSONファイル）で追加する。
+
+## API契約（U1〜U2で追加）
+
+| メソッド・パス | 内容 |
+| --- | --- |
+| GET /api/projects | プロジェクト一覧（各Runのステータス付き、新しい順） |
+| POST /api/projects | `{name, description?, filename, contentBase64, thinking?}` → ProjectとRunを作成し実行開始。`{projectId, runId}` |
+| GET /api/projects/:projectId | Project詳細。Run一覧＋直近Runの成果物カウント（rules/cqs/glossary/assertions数、validation/fidelity合否） |
+
+既存API（/api/runs、artifact、approve、chat等）は変更しない。
+
+## 画面構成（U1〜U3）
+
+```text
+新UI（React, ハッシュルーター） [1]
+├── #/ ホーム [1a] ← プロジェクトカード、未所属Run、新規作成CTA
+├── #/projects [1b] ← プロジェクト一覧
+├── #/projects/new [1c] ← ウィザード（U2）: 文書投入 → 生成設定 → 確認
+├── #/projects/:id [1d] ← プロジェクト概要（U2）: カウント・Run一覧
+└── #/runs/:runId [1e] ← Runワークスペース（U3）: 進捗・レビュー・完了サマリー・成果物
+```
+
+サイドバーは仕様書§1.1のナビから実装済みの項目のみ表示する。未実装項目のダミーリンクは置かない（「必ず守ること」11番）。
+
+### Runワークスペースの工程表示
+
+13状態をそのまま見せず、仕様書画面04の業務用語ラベルに変換する（対応表は既存 `STATE_LABELS` を流用・拡張）。
+
+### 初期レビュー（画面03）
+
+- 主アクションは「回答して次へ進む」。全件UNSPECIFIED承認は従ボタン。
+- 回答は項目単位（review.json の judgment_questions を持つ項目に1行ずつ）。空欄・"unspecified" は UNSPECIFIED として保存される（既存 `applyAnswer` の挙動）。
+- 既存の `POST /api/runs/:id/approve`（stdinパイプ）をそのまま使う。
+
+## デザインシステム（§13）
+
+CSSカスタムプロパティでトークン化する。
+
+| 用途 | 色 |
+| --- | --- |
+| Primary | Blue |
+| AI操作 | Violet |
+| Success / Warning / Error | Green / Amber / Red |
+| Background | White / Light Gray |
+| Border / Text | Neutral Gray / Dark Gray |
+
+状態は色だけで表現せず、ラベルとアイコンを併用する。サイドバー固定240px、メインコンテンツ可変。
+
+## 検証基準（Unitごと）
+
+- U1: `bun run typecheck` と `bun run build:web` が通る。サーバ起動後、`GET /` が新UI、`GET /console` が旧UI、`GET /api/projects` が `[]`。ブラウザでホームの空状態が表示される。
+- U2: `POST /api/projects` が project.json・upload・Run作成を実行し201を返す。ウィザードで実ファイルから作成できる。ホームとプロジェクト一覧にカードが出る。
+- U3: 既存の COMPLETED / NEEDS_REVIEW Run をブラウザで開き、進捗・サマリー・レビューUIが実データで描画される。承認操作が review.json に反映される。
+
+## 保留・未接続項目（隠さないための記録）
+
+| 項目 | 理由 | 扱い |
+| --- | --- | --- |
+| 生成に関する追加指示 | CLI `run` に指示テキストの引数がない。ダミーUIは禁止 | U2ではフィールドを出さない。CLI対応後に追加 |
+| 複数ファイル投入 | 現行パイプラインは単一文書 | U7以降で再検討 |
+| 詳細設定（モデル・API接続先・上限回数） | サーバはCLI既定値使用中 | 必要になったらサーバ経由でフラグ転送 |
+| 旧コンソールの削除 | 新UIがチャット・ChangeSet（U5）まで成果物タブを再実装していない | U5完了時に `/console` と旧ファイルを削除 |
