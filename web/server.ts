@@ -4,7 +4,9 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { firstJsonObjectText } from "../cli/gates.js";
-import { parseManifest, parseRunId, THINKING_LEVELS, type Manifest, type PipelineState } from "../cli/types.js";
+import { parseManifest, parseRunId, THINKING_LEVELS, type Manifest, type PipelineState, type ThinkingLevel } from "../cli/types.js";
+import { readSettings, writeSettings, SETTINGS_KEYS, type Settings, type SettingsKey } from "./settings.js";
+import { syncIssueStatuses, type SyncCounts } from "./issue-sync.js";
 import { allocateProjectId, dateStamp, listProjects, PROJECT_ID_RE, readProject, writeProject, type Project } from "./projects.js";
 import { allocateUserIssueId, ISSUE_CATEGORIES, ISSUE_SEVERITIES, ISSUE_STATUSES, listIssues, readIssue, writeIssue, type Issue, type IssueEvidence } from "./issues.js";
 import { deriveIssuesForRun } from "./issue-derive.js";
@@ -50,6 +52,7 @@ const DIST_DIR = join(WEB_DIR, "dist");
 const RUNS_DIR = join(ROOT, "workspace", "runs");
 const UPLOADS_DIR = join(ROOT, "workspace", "uploads");
 const PROJECTS_DIR = join(ROOT, "workspace", "projects");
+const SETTINGS_FILE = join(ROOT, "workspace", "settings.json");
 const RUN_RE = /^RUN-[A-Za-z0-9-]+$/;
 const SPARQL_RE = /^[A-Za-z0-9._-]+\.rq$/;
 const PROPOSAL_RE = /^PROP-\d+$/;
@@ -203,9 +206,40 @@ function trackChild(runId: string, child: ChildProcess): void {
 
 function spawnTracked(runId: string, args: string[], stdinMode: "ignore" | "pipe"): ChildProcess {
   assertNoActive();
-  const child = spawn("bun", ["run", "cli/main.ts", ...args], { cwd: ROOT, stdio: [stdinMode, "pipe", "pipe"] });
+  const child = spawn("bun", ["run", "cli/main.ts", ...withSettings(args[0] ?? "", args)], { cwd: ROOT, stdio: [stdinMode, "pipe", "pipe"] });
   trackChild(runId, child);
   return child;
+}
+
+const SETTINGS_FLAG_NAMES: Record<SettingsKey, string> = {
+  baseUrl: "--base-url", model: "--model", contextWindow: "--context-window", thinking: "--thinking", timeoutMs: "--timeout-ms",
+};
+const COMMAND_SETTING_KEYS: Record<string, readonly SettingsKey[]> = {
+  run: ["baseUrl", "model", "contextWindow", "thinking", "timeoutMs"],
+  resume: ["baseUrl", "model", "contextWindow", "thinking", "timeoutMs"],
+  report: ["baseUrl", "model"],
+  chat: ["baseUrl", "model", "contextWindow", "thinking", "timeoutMs"],
+};
+
+function withSettings(command: string, args: string[]): string[] {
+  const flags = settingsFlags(command);
+  return flags.length === 0 ? args : [args[0], ...flags, ...args.slice(1)];
+}
+
+function settingsFlags(command: string): string[] {
+  const settings = readSettings(SETTINGS_FILE);
+  return (COMMAND_SETTING_KEYS[command] ?? []).flatMap((key) => {
+    const value = safeFlag(key, settings[key]);
+    return value === null ? [] : [SETTINGS_FLAG_NAMES[key], value];
+  });
+}
+
+function safeFlag(key: SettingsKey, value: unknown): string | null {
+  if (value === null) return null;
+  if (typeof value === "number") return Number.isInteger(value) && value > 0 ? String(value) : null;
+  if (typeof value !== "string" || value === "" || value.startsWith("-")) return null;
+  if (key === "thinking" && !(THINKING_LEVELS as string[]).includes(value)) return null;
+  return value;
 }
 
 function waitForClose(child: ChildProcess): Promise<number> {
@@ -244,6 +278,61 @@ function thinkingOf(value: unknown): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "string" || !(THINKING_LEVELS as readonly string[]).includes(value)) throw new HttpError(400, "invalid thinking");
   return value;
+}
+
+async function handleGetSettings(ctx: Ctx): Promise<boolean> {
+  sendJson(ctx.res, 200, readSettings(SETTINGS_FILE));
+  return true;
+}
+
+async function handleSaveSettings(ctx: Ctx): Promise<boolean> {
+  const settings = mergeSettings(readSettings(SETTINGS_FILE), await parseObjectBody(ctx.req));
+  writeSettings(SETTINGS_FILE, settings);
+  sendJson(ctx.res, 200, settings);
+  return true;
+}
+
+function mergeSettings(current: Settings, body: Record<string, unknown>): Settings {
+  for (const key of Object.keys(body)) {
+    if (!(SETTINGS_KEYS as readonly string[]).includes(key)) throw new HttpError(400, `unknown setting: ${key}`);
+  }
+  const patch: Record<string, string | number | ThinkingLevel | null> = {};
+  for (const key of SETTINGS_KEYS) if (body[key] !== undefined) patch[key] = settingValueOf(key, body[key]);
+  return { ...current, ...patch } as Settings;
+}
+
+function settingValueOf(key: SettingsKey, value: unknown): string | number | ThinkingLevel | null {
+  if (key === "baseUrl") return urlSetting(value);
+  if (key === "model") return textSetting(value, "model", 200);
+  if (key === "thinking") return thinkingSetting(value);
+  return intSetting(value, key);
+}
+
+function urlSetting(value: unknown): string | null {
+  if (value === null) return null;
+  if (typeof value !== "string" || value.length > 500 || value.startsWith("-")) throw new HttpError(400, "invalid baseUrl");
+  let url: URL;
+  try { url = new URL(value); } catch { throw new HttpError(400, "invalid baseUrl"); }
+  if (url.protocol !== "http:" && url.protocol !== "https:") throw new HttpError(400, "baseUrl must be an http(s) URL");
+  return value;
+}
+
+function textSetting(value: unknown, label: string, max: number): string | null {
+  if (value === null) return null;
+  if (typeof value !== "string" || value.trim() === "" || value.length > max || value.startsWith("-")) throw new HttpError(400, `invalid ${label}`);
+  return value;
+}
+
+function intSetting(value: unknown, label: string): number | null {
+  if (value === null) return null;
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0 || value > 2147483647) throw new HttpError(400, `invalid ${label}`);
+  return value;
+}
+
+function thinkingSetting(value: unknown): ThinkingLevel | null {
+  if (value === null) return null;
+  if (typeof value !== "string" || !(THINKING_LEVELS as string[]).includes(value)) throw new HttpError(400, "invalid thinking");
+  return value as ThinkingLevel;
 }
 
 function assertAllowedExt(filename: string): void {
@@ -547,7 +636,9 @@ async function handleProposalApply(ctx: Ctx): Promise<boolean> {
   assertChatAllowed(requireManifest(runId));
   const proposal = readProposalRecord(runId, pid);
   if (proposal === null || proposal.status !== "pending") throw new HttpError(409, `proposal is not pending (${proposal?.status ?? "unknown"})`);
-  sendCliResult(ctx.res, await runChatCli(runId, ["apply-revision", runId, pid], ""));
+  const output = await runChatCli(runId, ["apply-revision", runId, pid], "");
+  if (output.exitCode === 0) syncRunProject(runId);
+  sendCliResult(ctx.res, output);
   return true;
 }
 
@@ -655,6 +746,7 @@ async function handleLinkChangeSetIssues(ctx: Ctx): Promise<boolean> {
   }
   const updated = { ...found.changeSet, issue_ids: [...new Set(ids as string[])] };
   writeChangeSetFile(found.runDir, updated);
+  if (found.changeSet.project_id !== "") syncProjectIssues(found.changeSet.project_id);
   sendJson(ctx.res, 200, updated);
   return true;
 }
@@ -1044,8 +1136,19 @@ async function handleDeriveIssues(ctx: Ctx): Promise<boolean> {
     result.skipped += part.skipped;
     result.pruned += part.pruned;
   }
-  sendJson(ctx.res, 200, result);
+  sendJson(ctx.res, 200, { ...result, transitions: syncProjectIssues(project.project_id) });
   return true;
+}
+
+function syncProjectIssues(projectId: string): SyncCounts {
+  const project = readProject(PROJECTS_DIR, projectId);
+  if (project === null) return { applied: 0, verified: 0 };
+  return syncIssueStatuses(PROJECTS_DIR, projectId, project.run_ids.map(runDirOf));
+}
+
+function syncRunProject(runId: string): void {
+  const projectId = resolveProjectIdForRun(ROOT, runId);
+  if (projectId !== "") syncProjectIssues(projectId);
 }
 
 async function handleCreateIssue(ctx: Ctx): Promise<boolean> {
@@ -1094,6 +1197,8 @@ function routeMatches(ctx: Ctx, method: string, pattern: readonly string[]): boo
 const ROUTES: Route[] = [
   { matches: (c) => c.req.method === "GET" && staticEntryOf(c.pathname) !== null, run: handleStatic },
   { matches: (c) => routeMatches(c, "GET", ["api", "health"]), run: handleHealth },
+  { matches: (c) => routeMatches(c, "GET", ["api", "settings"]), run: handleGetSettings },
+  { matches: (c) => routeMatches(c, "POST", ["api", "settings"]), run: handleSaveSettings },
   { matches: (c) => routeMatches(c, "GET", ["api", "projects"]), run: handleListProjects },
   { matches: (c) => routeMatches(c, "POST", ["api", "projects"]), run: handleCreateProject },
   { matches: (c) => routeMatches(c, "GET", ["api", "projects", ""]), run: handleGetProject },

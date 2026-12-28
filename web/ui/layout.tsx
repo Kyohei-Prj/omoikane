@@ -34,6 +34,7 @@ function Sidebar({ route }: { route: Route }): ReactNode {
         <a href="#/projects" className={projectActive ? "active" : ""}>プロジェクト</a>
         <a href="#/issues" className={issuesActive ? "active" : ""}>問題・改善事項{openCount > 0 && <span className="nav-count">{openCount}</span>}</a>
         <a href="#/changes" className={route.name === "changes" || route.name === "changeset" || route.name === "version" ? "active" : ""}>変更・バージョン</a>
+        <a href="#/settings" className={route.name === "settings" ? "active" : ""}>設定</a>
       </nav>
       <div className="spacer" />
     </aside>

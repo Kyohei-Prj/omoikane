@@ -25,7 +25,7 @@ function ProjectDetail({ summary }: { summary: ProjectSummary }): ReactNode {
     setDeriveBusy(true);
     try {
       const result = await api.deriveIssues(project.project_id);
-      setDeriveResult(`取り出し完了: 新規 ${result.created} 件、更新 ${result.updated} 件、スキップ ${result.skipped} 件、消失した導出Issue ${result.pruned} 件`);
+      setDeriveResult(`取り出し完了: 新規 ${result.created} 件、更新 ${result.updated} 件、スキップ ${result.skipped} 件、消失した導出Issue ${result.pruned} 件、状態の自動遷移 ${result.transitions.applied + result.transitions.verified} 件`);
       issues.reload();
     } catch (deriveError) {
       setDeriveResult(errorText(deriveError));

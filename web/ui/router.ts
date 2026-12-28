@@ -11,6 +11,7 @@ export type Route =
   | { name: "changes" }
   | { name: "changeset"; changeSetId: string }
   | { name: "version"; versionId: string }
+  | { name: "settings" }
   | { name: "not-found" };
 
 export function parseHash(hash: string): Route {
@@ -19,6 +20,7 @@ export function parseHash(hash: string): Route {
   if (parts[0] === "issues" && parts.length === 1) return { name: "issues" };
   if (parts[0] === "changes") return parts.length === 1 ? { name: "changes" } : parts.length === 2 ? { name: "changeset", changeSetId: safeDecode(parts[1]) } : { name: "not-found" };
   if (parts[0] === "versions" && parts.length === 2) return { name: "version", versionId: safeDecode(parts[1]) };
+  if (parts[0] === "settings" && parts.length === 1) return { name: "settings" };
   if (parts[0] === "projects") return projectsRoute(parts);
   if (parts[0] === "runs" && parts.length === 2) return { name: "run", runId: safeDecode(parts[1]) };
   return { name: "not-found" };

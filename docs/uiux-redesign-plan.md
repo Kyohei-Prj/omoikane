@@ -25,6 +25,8 @@
 | U8 | チャットUI統合（RunワークスペースへのAIチャット） | Phase 5 | 完了 |
 | U9 | 成果物閲覧タブと旧コンソール削除 | Phase 4〜5 | 完了 |
 | U10 | 原文の選択範囲からのIssue作成 | Phase 4 | 完了 |
+| U11 | 設定画面（モデル・API接続先・実行設定の保存とCLIフラグ転送） | §1.1 設定 | 完了 |
+| U12 | Issue の APPLIED / VERIFIED 自動遷移（ChangeSet連動） | Phase 6 | 完了 |
 
 ## データモデル（U0で確定）
 
@@ -162,7 +164,7 @@ fidelity の detail 本文中の `BR-NNN` 参照 → rules.json の evidence_ids
 ### ステータス
 
 OPEN / INVESTIGATING / NEEDS_DECISION / PROPOSED / APPLIED / VERIFIED / DEFERRED / ACCEPTED。
-U4 ではユーザーが手動で変更できる。APPLIED / VERIFIED への自動遷移は U5（ChangeSet）と U6（検証）で接続する。
+U4 ではユーザーが手動で変更できる。APPLIED / VERIFIED への自動遷移は U12 で接続済み: ChangeSet に Issue をリンクし、適用（検証成功なら VERIFIED、未成功なら APPLIED）すると状態が進む。Trigger は web apply / Issue リンク / 問題の取り出し（導出）の3箇所。冪等。
 再検証で問題が再発した際の再オープンも U6 の範囲。
 
 ## ChangeSet（U5）
@@ -194,7 +196,7 @@ U4 ではユーザーが手動で変更できる。APPLIED / VERIFIED への自�
 | AT-12 | 外部 TTL のインポートと構文検証 | 受け入れスクリプト（diff）＋不正 TTL の 400 |
 | AT-13 | 外部 TTL 差分の Issue 化 | 受け入れスクリプト＋実操作 |
 | AT-14 | 過去 Version の復元 | 実操作（V-002）と受け入れスクリプト（一覧・ファイル） |
-| AT-15 | Issue 解決で修正・検証履歴が残る | 部分カバー。ステータス履歴は記録されるが、自動遷移は未実装（保留項目） |
+| AT-15 | Issue 解決で修正・検証履歴が残る | U12で自動遷移を実装。履歴に `changeset:CS-…` のエントリが残る（実データで VERIFIED 遷移を確認） |
 
 スクリプト化できない項目は Run の状態（AWAITING_APPROVAL 等）に依存するため、実操作検証を証跡として残す。
 
@@ -212,7 +214,7 @@ U4 ではユーザーが手動で変更できる。APPLIED / VERIFIED への自�
 | 知識モデル | 同上の知識モデルタブ（公理一覧）＋TTL |
 | 変更・バージョン | `#/changes`（ChangeSet・Version・比較・復元） |
 | 実行管理 | Runワークスペース（進捗・イベントログ・再開） |
-| 設定 | 未実装。現状はCLIフラグ（モデル・思考レベル）。必要になり次第追加 |
+| 設定 | `#/settings`（base URL・モデル・思考レベル・コンテキストウィンドウ・タイムアウト。空欄はCLI既定、サーバ経由でフラグ転送） |
 
 ## 保留・未接続項目（隠さないための記録）
 
@@ -220,9 +222,8 @@ U4 ではユーザーが手動で変更できる。APPLIED / VERIFIED への自�
 | --- | --- | --- |
 | 生成に関する追加指示 | CLI `run` に指示テキストの引数がない。ダミーUIは禁止 | U2ではフィールドを出さない。CLI対応後に追加 |
 | 複数ファイル投入 | 現行パイプラインは単一文書 | U7以降で再検討 |
-| 詳細設定（モデル・API接続先・上限回数） | サーバはCLI既定値使用中 | 必要になったらサーバ経由でフラグ転送 |
-| 設定画面 | 仕様書§1.1にあるが未実装 | CLIフラグで代替。UI化は別単位 |
-| Issue の APPLIED / VERIFIED 自動遷移 | どの成果物変更がどのIssueを解決するかの方策が未確定 | 現状は手動ステータス。ChangeSet連動は設計後に接続 |
+| ~~詳細設定・設定画面~~ | U11で完了。`workspace/settings.json` に保存し、run/resume/chat/report の spawn にコマンド別许可フラグとして転送 | 空欄はCLI既定。上限回数はパイプライン側固定のため対象外 |
+| ~~Issue の APPLIED / VERIFIED 自動遷移~~ | U12で完了。ChangeSet の Issue リンク＋適用状態から決定論的に遷移（検証成功→VERIFIED、未成功→APPLIED） | 手動ステータス変更は従来どおり。DEFERRED / ACCEPTED は自動遷移の対象外 |
 | 外部TTLの意味的差分 | 構造差分のみ実装（LLM分析なし） | 意味的分析は別単位。構造差分からIssue化は済 |
 | 原文ハイライトの完全一致 | evidence の citation はLLM生成の引用で、原文と一字一句異なることがある | 詳細画面で一致状態と前後文脈を正直に表示する。一致しない場合は「原文と完全一致しません」と明記し、捏造しない |
 | ~~旧コンソールの削除~~ | U9で完了。成果物閲覧・チャット・イベント・DLまで新UIがカバー | 削除済み（`/console` は404） |

@@ -68,6 +68,24 @@ check("traversal probe on family 404", traversal.status === 404);
 const idTraversal = await get("/api/changesets/%2e%2e%2f%2e%2e");
 check("traversal probe on id 404", idTraversal.status === 404);
 
+const derived = await post(`/api/projects/${PROJECT}/issues/derive`);
+check("derive includes transition counts", derived.status === 200 && derived.body?.transitions !== undefined);
+const fid001 = await get(`/api/projects/${PROJECT}/issues/ISSUE-20261228-005-FID-001`);
+check("changeset-linked issue advanced", fid001.status === 404 || ["APPLIED", "VERIFIED"].includes(fid001.body?.issue?.status));
+
+const settings0 = await get("/api/settings");
+check("settings get 200", settings0.status === 200 && typeof settings0.body === "object");
+const badThinking = await post("/api/settings", { thinking: "bogus" });
+check("settings invalid thinking 400", badThinking.status === 400);
+const badUrl = await post("/api/settings", { baseUrl: "not-a-url" });
+check("settings invalid baseUrl 400", badUrl.status === 400);
+const badKey = await post("/api/settings", { nope: 1 });
+check("settings unknown key 400", badKey.status === 400);
+const badInt = await post("/api/settings", { timeoutMs: -5 });
+check("settings negative timeout 400", badInt.status === 400);
+const cleared = await post("/api/settings", { model: null, thinking: null, baseUrl: null, contextWindow: null, timeoutMs: null });
+check("settings clear 200", cleared.status === 200 && cleared.body?.model === null);
+
 const failed = checks.filter(([, ok]) => !ok);
 console.log(`${checks.length - failed.length}/${checks.length} checks passed`);
 process.exit(failed.length === 0 ? 0 : 1);
