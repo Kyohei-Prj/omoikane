@@ -18,7 +18,7 @@
 | U1 | 基盤: デザインシステム、共通レイアウト（サイドバー・ルーター）、Project データモデルとAPI、ホーム | Phase 1 | 完了 |
 | U2 | 新規プロジェクト作成ウィザード（3ステップ） | 画面02 | 完了 |
 | U3 | Runワークスペース（業務用語の進捗表示・初期レビュー・完了サマリー） | 画面03〜05 | 完了 |
-| U4 | Issue Center（fidelity/validation所見のIssue化、一覧・詳細・原文根拠） | Phase 3〜4 | 着手 |
+| U4 | Issue Center（fidelity/validation所見のIssue化、一覧・詳細・原文根拠） | Phase 3〜4 | 完了 |
 | U5 | AI修正＋ChangeSet（既存chat/apply-revisionの拡張、差分承認） | Phase 5 | 計画中 |
 | U6 | 検証＋Version確定（再検証、Versionスナップショット・比較・復元） | Phase 6 | 計画中 |
 | U7 | 外部TTLインポート（比較モード→Issue化） | Phase 8 | 計画中 |
