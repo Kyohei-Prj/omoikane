@@ -18,6 +18,7 @@ export function useFetch<T>(load: () => Promise<T>, pollMs?: number, key?: strin
   useEffect(() => {
     let alive = true;
     let lastJson = "";
+    setState((prev) => (prev.loading ? prev : { ...prev, loading: true }));
     const run = async () => {
       try {
         const data = await loadRef.current();

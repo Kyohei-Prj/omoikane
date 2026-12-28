@@ -545,6 +545,8 @@ async function handleProposalApply(ctx: Ctx): Promise<boolean> {
   requireProposal(runId, pid);
   assertNoActive();
   assertChatAllowed(requireManifest(runId));
+  const proposal = readProposalRecord(runId, pid);
+  if (proposal === null || proposal.status !== "pending") throw new HttpError(409, `proposal is not pending (${proposal?.status ?? "unknown"})`);
   sendCliResult(ctx.res, await runChatCli(runId, ["apply-revision", runId, pid], ""));
   return true;
 }
@@ -772,8 +774,11 @@ async function handleCreateImport(ctx: Ctx): Promise<boolean> {
     unlinkSync(staged);
     throw new HttpError(400, `TTL parse failed: ${stderrTail(parsed.stderr)}`);
   }
-  storeImport(PROJECTS_DIR, project.project_id, importId, ttlText, filename, note);
-  unlinkSync(staged);
+  try {
+    storeImport(PROJECTS_DIR, project.project_id, importId, ttlText, filename, note);
+  } finally {
+    unlinkSync(staged);
+  }
   sendJson(ctx.res, 201, { import_id: importId });
   return true;
 }

@@ -116,16 +116,19 @@ export function allocateVersionId(projectsDir: string, projectId: string): strin
 }
 
 export function versionFilePath(projectsDir: string, projectId: string, versionId: string, family: string): string | null {
-  if (!FAMILIES.includes(family)) return null;
-  const base = family === "rules" ? "rules.json"
-    : family === "cqs" ? "cqs.json"
-    : family === "glossary" ? "glossary.json"
-    : family === "ontology" ? "ontology.ttl"
-    : "queries.json";
-  const familyDir = family === "rules" ? "rules" : family === "cqs" ? "cqs" : family === "glossary" ? "terminology" : family === "ontology" ? "ontology" : "sparql";
-  const path = join(versionDir(projectsDir, projectId, versionId), "snapshot", familyDir, base);
+  const entry = VERSION_FILE_FAMILIES[family];
+  if (entry === undefined) return null;
+  const path = join(versionDir(projectsDir, projectId, versionId), "snapshot", entry.dir, entry.base);
   return existsSync(path) ? path : null;
 }
+
+const VERSION_FILE_FAMILIES: Record<string, { dir: string; base: string }> = {
+  rules: { dir: "rules", base: "rules.json" },
+  cqs: { dir: "cqs", base: "cqs.json" },
+  glossary: { dir: "terminology", base: "glossary.json" },
+  ontology: { dir: "ontology", base: "ontology.ttl" },
+  queries: { dir: "sparql", base: "queries.json" },
+};
 
 export const VERSION_FAMILY_LABELS: Record<string, string> = {
   rules: "業務ルール",

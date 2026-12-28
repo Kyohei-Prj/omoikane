@@ -28,9 +28,9 @@ export function RunArtifacts({ runId, projectId }: { runId: string; projectId: s
         ))}
       </div>
       {payload.error !== null && <ErrorNote message={payload.error} />}
-      {payload.data === undefined && payload.error === null && <p className="hint">読み込み中…</p>}
-      {payload.data !== undefined && payload.data === null && <p className="hint">この成果物はまだ生成されていません。</p>}
-      {payload.data !== undefined && payload.data !== null && <TabBody tab={tab} runId={runId} projectId={projectId} data={payload.data} />}
+      {payload.loading && <p className="hint">読み込み中…</p>}
+      {!payload.loading && payload.data === null && <p className="hint">この成果物はまだ生成されていません。</p>}
+      {!payload.loading && payload.data !== null && <TabBody tab={tab} runId={runId} projectId={projectId} data={payload.data} />}
     </section>
   );
 }

@@ -53,10 +53,20 @@ function VersionBody({ detail }: { detail: VersionDetail }): ReactNode {
   const siblings = useFetch(() => api.projectVersions(version.project_id));
   const [compareId, setCompareId] = useState("");
   const [family, setFamily] = useState("glossary");
+  const [restoring, setRestoring] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
   const files = useFetch(() => loadFamilyFiles(version.version_id, compareId, family), undefined, `${compareId}:${family}`);
   const restore = async () => {
-    const created = await api.createVersion(version.project_id, { from_version_id: version.version_id, note: `${version.version_id} から復元` });
-    window.location.hash = `#/versions/${encodeURIComponent(created.version_id)}`;
+    setRestoring(true);
+    setRestoreError(null);
+    try {
+      const created = await api.createVersion(version.project_id, { from_version_id: version.version_id, note: `${version.version_id} から復元` });
+      window.location.hash = `#/versions/${encodeURIComponent(created.version_id)}`;
+    } catch (restoreFail) {
+      setRestoreError(restoreFail instanceof Error ? restoreFail.message : String(restoreFail));
+    } finally {
+      setRestoring(false);
+    }
   };
   return (
     <>
@@ -65,8 +75,9 @@ function VersionBody({ detail }: { detail: VersionDetail }): ReactNode {
           <h1>{version.version_id}</h1>
           <p className="subtitle">{projectName}・{version.created_from === "version" ? `${version.source_version_id} から復元` : `Run ${version.run_id}`}</p>
         </div>
-        <button type="button" onClick={() => void restore()}>このVersionから新しいVersionを作成（復元）</button>
+        <button type="button" disabled={restoring} onClick={() => void restore()}>{restoring ? "復元中…" : "このVersionから新しいVersionを作成（復元）"}</button>
       </header>
+      {restoreError !== null && <ErrorNote message={restoreError} />}
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="meta-list">
           <span>検証: <ValidationMark validation={version.validation} /></span>

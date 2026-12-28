@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { asRecord, asString } from "../cli/types.js";
 
@@ -72,10 +72,6 @@ export function storeImport(projectsDir: string, projectId: string, importId: st
   writeFileSync(importTtlPath(projectsDir, projectId, importId), ttlText);
   writeFileSync(importRecordPath(projectsDir, projectId, importId), `${JSON.stringify(record, null, 2)}\n`);
   return record;
-}
-
-export function renameStagedImport(projectsDir: string, projectId: string, importId: string, stagedPath: string): void {
-  renameSync(stagedPath, importTtlPath(projectsDir, projectId, importId));
 }
 
 export function stagedImportPath(projectsDir: string, projectId: string, importId: string): string {
