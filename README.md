@@ -92,7 +92,7 @@ bun run web    # フロントエンドをビルドして起動。既定 http://l
 - プロジェクトは `workspace/projects/*/project.json`、Issueは同じく `issues/`、変更履歴は run 配下 `chat/changesets/` に保存されます（いずれもGit管理外）。manifest はパイプライン外から書き換えません
 - 旧Runコンソール（`/console`）は削除済みです。すべて新UIで完結します
 - Web server は CLI を subprocess として起動します。同時実行できる run は1つです
-- サーバ起動後に `node scripts/acceptance-web.mjs` を実行すると、API・Version・インポート・冪等性の受け入れチェック（18項目）を回せます
+- サーバ起動後に `node scripts/acceptance-web.mjs` を実行すると、API・Version・インポート・冪等性・gateの受け入れチェック（19項目）を回せます
 - データベースはありません。run の一覧は `workspace/runs/*/manifest.json` から導出します
 
 ## CLI

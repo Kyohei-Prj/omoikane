@@ -57,6 +57,9 @@ check("derive idempotent", derive2.body?.created === 0 && derive2.body?.updated 
 const foreign = await post(`/api/projects/${PROJECT}/versions`, { run_id: "RUN-20261227-E2E" });
 check("version from foreign run 400", foreign.status === 400);
 
+const noValidation = await post("/api/projects/PROJ-20261228-001/versions", { run_id: "RUN-20261228-004" });
+check("version without passed validation 409", noValidation.status === 409);
+
 const staleApply = await post(`/api/runs/${RUN}/chat/proposals/PROP-005/apply`);
 check("apply on non-pending proposal 409", staleApply.status === 409);
 
