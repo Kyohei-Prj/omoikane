@@ -41,8 +41,8 @@ LLM 工程は pi SDK 経由でローカルの llama-server を使います。決
 検証 iteration は SHACL 検証、SPARQL 実行、Turtle パース、SPARQL チェック、出典チェックの5 gate を実行し、`collect_validation.py` が結果を `validation/iteration-NN/` に集約します。失敗時は validation-analyst が診断し、failure.schema.json 準拠の失敗報告を出力します。routing は根本原因別に分かれます。
 
 - 公理と TTL の問題: `upsert_axioms`、`remove_axiom_ids`、任意の `ttl` からなる最小パッチを `apply_repair.py` で適用します。schema 検証は適用内で行われます
-- ルール、CQ、用語集、SPARQL の問題: 該当 agent が成果物全体を再生成します
-- 修復ラウンドの前後で5成果物 family のスナップショットを取り、`check_repair_diff.py` が対象外差分を検出します
+- ルール、CQ、用語集、SPARQL の問題: 返答形式は成果物全体ですが、変更は診断された対象に限定します（minimal-repair ポリシー）
+- 修復ラウンドの前後で5成果物 family のスナップショットを取り、`check_repair_diff.py` が差分を検査します。LOCAL と ENTITY の診断では、エントリ単位（rule_id、cq_id、term、query_id と対応する `.rq` ファイル）で診断対象以外の更新を拒否します
 
 修復の retry 上限は検証5回、監査2回です（manifest の `max_attempts` と `max_audit_attempts`）。診断が不可能な失敗（UNKNOWN、MULTIPLE_CAUSES、VALIDATION_INFRA_ISSUE など）または上限超過は `NEEDS_REVIEW` に遷移し、レポートを生成して停止します。
 
