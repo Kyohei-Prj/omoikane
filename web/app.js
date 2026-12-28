@@ -71,6 +71,9 @@ let actionErrorText = "";
 let approvalErrorText = "";
 let reportProbeFor = null;
 let reportPresent = false;
+let lastDetailKey = null;
+let lastEventsKey = null;
+let lastRunsKey = null;
 let sparqlRequestSeq = 0;
 const artifactCache = new Map();
 const approvalDrafts = new Map();
@@ -302,6 +305,9 @@ function eventEl(event) {
 }
 
 function renderEvents(events) {
+  const key = JSON.stringify(events);
+  if (key === lastEventsKey) return;
+  lastEventsKey = key;
   eventsEl.replaceChildren();
   const list = Array.isArray(events) ? events : [];
   if (list.length === 0) {
@@ -333,6 +339,9 @@ function fillRunList(container, items) {
 }
 
 function renderRunLists() {
+  const key = JSON.stringify({ runs, selected: selectedRunId, activeRunId });
+  if (key === lastRunsKey) return;
+  lastRunsKey = key;
   fillRunList(attentionListEl, runs.filter(isAttentionRun));
   fillRunList(runListEl, runs.filter((run) => !isAttentionRun(run)));
 }
@@ -588,6 +597,12 @@ async function renderApproval(runId) {
 function renderDetail() {
   if (!detail) return;
   const manifest = detail.manifest;
+  const key = JSON.stringify({ manifest, active: detail.active, tab: activeTab });
+  if (key === lastDetailKey) {
+    renderEvents(detail.events);
+    return;
+  }
+  lastDetailKey = key;
   detailEmptyEl.hidden = true;
   detailContentEl.hidden = false;
   detailTitleEl.textContent = manifest.run_id;
@@ -665,6 +680,8 @@ function selectRun(runId) {
   }
   selectedRunId = runId;
   detail = null;
+  lastDetailKey = null;
+  lastEventsKey = null;
   approvalDrafts.clear();
   artifactCache.clear();
   reportProbeFor = null;
