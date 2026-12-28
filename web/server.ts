@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { firstJsonObjectText } from "../cli/gates.js";
 import { parseManifest, parseRunId, THINKING_LEVELS, type Manifest, type PipelineState } from "../cli/types.js";
 import { allocateProjectId, dateStamp, listProjects, PROJECT_ID_RE, readProject, writeProject, type Project } from "./projects.js";
+import { allocateUserIssueId, ISSUE_CATEGORIES, ISSUE_SEVERITIES, ISSUE_STATUSES, listIssues, readIssue, writeIssue, type Issue, type IssueEvidence } from "./issues.js";
+import { deriveIssuesForRun } from "./issue-derive.js";
 
 type ViewGroup = "running" | "awaiting" | "needs-review" | "failed" | "completed";
 
@@ -54,6 +56,7 @@ const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 const MAX_CHAT_MESSAGE = 20000;
 const MAX_NAME_LENGTH = 200;
 const MAX_DESCRIPTION_LENGTH = 2000;
+const ISSUE_ID_RE = /^ISSUE-[A-Za-z0-9-]+$/;
 const CHAT_STATES: ReadonlySet<PipelineState> = new Set(["COMPLETED", "NEEDS_REVIEW"]);
 const PORT = portOf(process.env.PORT);
 
@@ -653,6 +656,142 @@ function boundedDescription(body: Record<string, unknown>): string {
   return description;
 }
 
+interface IssueEvidenceView extends IssueEvidence {
+  matched: boolean; context_before: string; context_after: string;
+}
+
+function readSourceText(runId: string): string {
+  const upload = rawUploadText(runId);
+  if (upload !== null) return upload;
+  try {
+    return readFileSync(join(runDirOf(runId), "source.txt"), "utf-8");
+  } catch {
+    return "";
+  }
+}
+
+function rawUploadText(runId: string): string | null {
+  const dir = join(UPLOADS_DIR, runId);
+  if (!existsSync(dir)) return null;
+  const name = readdirSync(dir).find((file) => /\.(md|markdown|txt)$/i.test(file));
+  if (name === undefined) return null;
+  try {
+    return readFileSync(join(dir, name), "utf-8");
+  } catch {
+    return null;
+  }
+}
+
+function enrichEvidence(issue: Issue): { issue: Issue; evidence: IssueEvidenceView[] } {
+  const evidence = issue.evidence.map((entry) => {
+    const text = readSourceText(entry.run_id);
+    const index = text.indexOf(entry.citation);
+    if (index < 0) return { ...entry, matched: false, context_before: "", context_after: "" };
+    return {
+      ...entry,
+      matched: true,
+      context_before: text.slice(Math.max(0, index - 120), index),
+      context_after: text.slice(index + entry.citation.length, index + entry.citation.length + 120),
+    };
+  });
+  return { issue, evidence };
+}
+
+function issueIdOf(ctx: Ctx): string {
+  const issueId = ctx.segments[4] ?? "";
+  if (!ISSUE_ID_RE.test(issueId)) throw new HttpError(404, "issue not found");
+  return issueId;
+}
+
+function requireIssue(projectId: string, issueId: string): Issue {
+  const issue = readIssue(PROJECTS_DIR, projectId, issueId);
+  if (!issue) throw new HttpError(404, "issue not found");
+  return issue;
+}
+
+function enumOf<T extends string>(body: Record<string, unknown>, key: string, allowed: readonly T[]): T {
+  const value = allowed.find((item) => item === body[key]);
+  if (value === undefined) throw new HttpError(400, `invalid ${key}`);
+  return value;
+}
+
+function boundedText(body: Record<string, unknown>, key: string, max: number, required: boolean): string {
+  const value = typeof body[key] === "string" ? (body[key] as string) : "";
+  if (value.length > max) throw new HttpError(400, `${key} exceeds ${max} characters`);
+  if (required && value.trim() === "") throw new HttpError(400, `${key} is required`);
+  return value;
+}
+
+function newManualIssue(project: Project, body: Record<string, unknown>): Issue {
+  const issueId = allocateUserIssueId(PROJECTS_DIR, project.project_id);
+  const now = new Date().toISOString();
+  const citation = boundedText(body, "citation", 1000, false);
+  const runId = project.run_ids.at(-1) ?? null;
+  return {
+    issue_id: issueId,
+    project_id: project.project_id,
+    category: enumOf(body, "category", ISSUE_CATEGORIES),
+    severity: body.severity === undefined ? "medium" : enumOf(body, "severity", ISSUE_SEVERITIES),
+    status: "OPEN",
+    title: boundedText(body, "title", 200, true),
+    description: boundedText(body, "description", 4000, false),
+    source: { kind: "USER", ref_id: issueId, run_id: runId },
+    evidence: citation === "" || runId === null ? [] : [{ run_id: runId, document: project.documents[0] ?? "", citation }],
+    affected: [],
+    created_at: now,
+    updated_at: now,
+    history: [{ ts: now, status: "OPEN", by: "user" }],
+  };
+}
+
+async function handleListProjectIssues(ctx: Ctx): Promise<boolean> {
+  sendJson(ctx.res, 200, listIssues(PROJECTS_DIR, projectIdOf(ctx)));
+  return true;
+}
+
+async function handleListAllIssues(ctx: Ctx): Promise<boolean> {
+  const all = listProjects(PROJECTS_DIR).flatMap((project) => listIssues(PROJECTS_DIR, project.project_id));
+  sendJson(ctx.res, 200, all.sort((a, b) => b.updated_at.localeCompare(a.updated_at)));
+  return true;
+}
+
+async function handleDeriveIssues(ctx: Ctx): Promise<boolean> {
+  const project = requireProject(projectIdOf(ctx));
+  const result = { created: 0, updated: 0 };
+  for (const runId of project.run_ids) {
+    const part = deriveIssuesForRun(PROJECTS_DIR, project.project_id, runDirOf(runId), runId, project.documents[0] ?? "");
+    result.created += part.created;
+    result.updated += part.updated;
+  }
+  sendJson(ctx.res, 200, result);
+  return true;
+}
+
+async function handleCreateIssue(ctx: Ctx): Promise<boolean> {
+  const project = requireProject(projectIdOf(ctx));
+  const issue = newManualIssue(project, await parseObjectBody(ctx.req));
+  writeIssue(PROJECTS_DIR, issue);
+  sendJson(ctx.res, 201, { issue_id: issue.issue_id });
+  return true;
+}
+
+async function handleGetIssue(ctx: Ctx): Promise<boolean> {
+  const issue = requireIssue(projectIdOf(ctx), issueIdOf(ctx));
+  sendJson(ctx.res, 200, enrichEvidence(issue));
+  return true;
+}
+
+async function handleIssueStatus(ctx: Ctx): Promise<boolean> {
+  const projectId = projectIdOf(ctx);
+  const issue = requireIssue(projectId, issueIdOf(ctx));
+  const status = enumOf(await parseObjectBody(ctx.req), "status", ISSUE_STATUSES);
+  if (status === issue.status) throw new HttpError(400, "issue is already in that status");
+  const now = new Date().toISOString();
+  writeIssue(PROJECTS_DIR, { ...issue, status, updated_at: now, history: [...issue.history, { ts: now, status, by: "user" }] });
+  sendJson(ctx.res, 200, { issue_id: issue.issue_id, status });
+  return true;
+}
+
 async function handleStatic(ctx: Ctx): Promise<boolean> {
   const found = staticEntryOf(ctx.pathname);
   if (!found) return false;
@@ -677,6 +816,12 @@ const ROUTES: Route[] = [
   { matches: (c) => routeMatches(c, "GET", ["api", "projects"]), run: handleListProjects },
   { matches: (c) => routeMatches(c, "POST", ["api", "projects"]), run: handleCreateProject },
   { matches: (c) => routeMatches(c, "GET", ["api", "projects", ""]), run: handleGetProject },
+  { matches: (c) => routeMatches(c, "GET", ["api", "issues"]), run: handleListAllIssues },
+  { matches: (c) => routeMatches(c, "GET", ["api", "projects", "", "issues"]), run: handleListProjectIssues },
+  { matches: (c) => routeMatches(c, "POST", ["api", "projects", "", "issues", "derive"]), run: handleDeriveIssues },
+  { matches: (c) => routeMatches(c, "POST", ["api", "projects", "", "issues"]), run: handleCreateIssue },
+  { matches: (c) => routeMatches(c, "GET", ["api", "projects", "", "issues", ""]), run: handleGetIssue },
+  { matches: (c) => routeMatches(c, "POST", ["api", "projects", "", "issues", "", "status"]), run: handleIssueStatus },
   { matches: (c) => routeMatches(c, "GET", ["api", "runs"]), run: handleListRuns },
   { matches: (c) => routeMatches(c, "POST", ["api", "runs"]), run: handleCreateRun },
   { matches: (c) => routeMatches(c, "GET", ["api", "runs", ""]), run: handleRunDetail },

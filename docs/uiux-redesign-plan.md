@@ -18,7 +18,7 @@
 | U1 | 基盤: デザインシステム、共通レイアウト（サイドバー・ルーター）、Project データモデルとAPI、ホーム | Phase 1 | 完了 |
 | U2 | 新規プロジェクト作成ウィザード（3ステップ） | 画面02 | 完了 |
 | U3 | Runワークスペース（業務用語の進捗表示・初期レビュー・完了サマリー） | 画面03〜05 | 完了 |
-| U4 | Issue Center（fidelity/validation所見のIssue化、一覧・詳細・原文根拠） | Phase 3〜4 | 計画中 |
+| U4 | Issue Center（fidelity/validation所見のIssue化、一覧・詳細・原文根拠） | Phase 3〜4 | 着手 |
 | U5 | AI修正＋ChangeSet（既存chat/apply-revisionの拡張、差分承認） | Phase 5 | 計画中 |
 | U6 | 検証＋Version確定（再検証、Versionスナップショット・比較・復元） | Phase 6 | 計画中 |
 | U7 | 外部TTLインポート（比較モード→Issue化） | Phase 8 | 計画中 |
@@ -103,6 +103,65 @@ CSSカスタムプロパティでトークン化する。
 - U2: `POST /api/projects` が project.json・upload・Run作成を実行し201を返す。ウィザードで実ファイルから作成できる。ホームとプロジェクト一覧にカードが出る。
 - U3: 既存の COMPLETED / NEEDS_REVIEW Run をブラウザで開き、進捗・サマリー・レビューUIが実データで描画される。承認操作が review.json に反映される。
 
+## Issue データモデル（U4）
+
+保存先: `workspace/projects/<project_id>/issues/<issue_id>.json`（1 Issue 1 ファイル）
+
+```json
+{
+  "issue_id": "ISSUE-20261228-005-FID-001",
+  "project_id": "PROJ-20261228-001",
+  "category": "MISSING_KNOWLEDGE",
+  "severity": "high",
+  "status": "OPEN",
+  "title": "…",
+  "description": "…",
+  "source": { "kind": "FIDELITY", "ref_id": "FID-001", "run_id": "RUN-20261228-005" },
+  "evidence": [{ "run_id": "RUN-20261228-005", "document": "業務規程.md", "citation": "…" }],
+  "affected": [{ "kind": "AXIOM", "id": "AX-0050" }],
+  "created_at": "…",
+  "updated_at": "…",
+  "history": [{ "ts": "…", "status": "OPEN", "by": "system" }]
+}
+```
+
+派生IssueのIDは `ISSUE-<run_idのRUN-を除く>-<ref_id>` とし、Runを跨いでも一意かつ再導出で安定させる。
+ユーザー作成は `ISSUE-U-NNN`。
+
+### 分類・重要度の映射（決定論的）
+
+fidelity finding の kind から:
+
+| kind | category | severity |
+| --- | --- | --- |
+| coverage_gap | MISSING_KNOWLEDGE | high |
+| semantic_weakening | INCORRECT_KNOWLEDGE | high |
+| over_generalization | INCORRECT_KNOWLEDGE | medium |
+| evidence_gap | PROVENANCE_PROBLEM | medium |
+| unsupported_axiom | PROVENANCE_PROBLEM | high |
+
+validation の failure_type から（VALIDATION_INFRA_FAILURE は知識問題ではないため導出しない）:
+
+| failure_type | category |
+| --- | --- |
+| CQ_UNANSWERED | UNANSWERABLE_QUESTION |
+| SYNTAX_ERROR / STRUCTURE_CONSTRAINT_VIOLATION / COLUMN_MISMATCH / RESULT_TYPE_MISMATCH | STRUCTURAL_PROBLEM |
+| FIDELITY_VIOLATION | SOURCE_MISMATCH |
+| ASSERTION_FAILED | INCORRECT_KNOWLEDGE |
+
+severity は validation 由来は medium 固定。表はコード内の定数として持ち、変更時はこの表と同期する。
+
+### 根拠のたどり方
+
+fidelity の detail 本文中の `BR-NNN` 参照 → rules.json の evidence_ids → assertions.json の evidence citation → source.txt 内の位置。
+原文の前後コンテキストは読み取り時に source.txt から算出し、保存しない（source は不変のため）。
+
+### ステータス
+
+OPEN / INVESTIGATING / NEEDS_DECISION / PROPOSED / APPLIED / VERIFIED / DEFERRED / ACCEPTED。
+U4 ではユーザーが手動で変更できる。APPLIED / VERIFIED への自動遷移は U5（ChangeSet）と U6（検証）で接続する。
+再検証で問題が再発した際の再オープンも U6 の範囲。
+
 ## 保留・未接続項目（隠さないための記録）
 
 | 項目 | 理由 | 扱い |
@@ -110,4 +169,5 @@ CSSカスタムプロパティでトークン化する。
 | 生成に関する追加指示 | CLI `run` に指示テキストの引数がない。ダミーUIは禁止 | U2ではフィールドを出さない。CLI対応後に追加 |
 | 複数ファイル投入 | 現行パイプラインは単一文書 | U7以降で再検討 |
 | 詳細設定（モデル・API接続先・上限回数） | サーバはCLI既定値使用中 | 必要になったらサーバ経由でフラグ転送 |
+| 原文ハイライトの完全一致 | evidence の citation はLLM生成の引用で、原文と一字一句異なることがある | 詳細画面で一致状態と前後文脈を正直に表示する。一致しない場合は「原文と完全一致しません」と明記し、捏造しない |
 | 旧コンソールの削除 | 新UIがチャット・ChangeSet（U5）まで成果物タブを再実装していない | U5完了時に `/console` と旧ファイルを削除 |
