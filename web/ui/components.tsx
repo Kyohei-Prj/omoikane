@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { PipelineState } from "../../cli/types.js";
-import { GROUP_META, STATE_LABELS, VIEW_GROUPS } from "./states.js";
+import { GROUP_META, STATE_LABELS, STATUS_LABELS, VIEW_GROUPS } from "./states.js";
 
 export function StatusBadge({ status }: { status: PipelineState }): ReactNode {
   const group = VIEW_GROUPS[status];
@@ -39,6 +39,14 @@ export function ErrorNote({ message }: { message: string }): ReactNode {
 
 export function EmptyNote({ children }: { children: ReactNode }): ReactNode {
   return <div className="empty">{children}</div>;
+}
+
+export function IssueStatusBadge({ status }: { status: string }): ReactNode {
+  const cls = status === "APPLIED" || status === "VERIFIED" ? "done"
+    : status === "PROPOSED" ? "proposed"
+    : status === "DEFERRED" || status === "ACCEPTED" ? "closed"
+    : "open";
+  return <span className={`badge status-${cls}`}>{STATUS_LABELS[status] ?? status}</span>;
 }
 
 export function formatDateTime(iso: string): string {

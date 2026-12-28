@@ -63,6 +63,36 @@ export interface ReviewData {
   items: ReviewItem[];
 }
 
+export interface Issue {
+  issue_id: string;
+  project_id: string;
+  category: string;
+  severity: string;
+  status: string;
+  title: string;
+  description: string;
+  source: { kind: string; ref_id: string; run_id: string | null };
+  evidence: { run_id: string; document: string; citation: string }[];
+  affected: { kind: string; id: string }[];
+  created_at: string;
+  updated_at: string;
+  history: { ts: string; status: string; by: string }[];
+}
+
+export interface IssueEvidenceView {
+  run_id: string;
+  document: string;
+  citation: string;
+  matched: boolean;
+  context_before: string;
+  context_after: string;
+}
+
+export interface IssueDetail {
+  issue: Issue;
+  evidence: IssueEvidenceView[];
+}
+
 function errorText(body: unknown, status: number): string {
   const message = body !== null && typeof body === "object" && typeof (body as { error?: unknown }).error === "string"
     ? (body as { error: string }).error
@@ -102,6 +132,12 @@ export const api = {
     if (!Array.isArray(data.items)) return null;
     return data as ReviewData;
   },
+  listAllIssues: () => requestJson<Issue[]>("/api/issues"),
+  listProjectIssues: (projectId: string) => requestJson<Issue[]>(`/api/projects/${encodeURIComponent(projectId)}/issues`),
+  deriveIssues: (projectId: string) => postJson<{ created: number; updated: number }>(`/api/projects/${encodeURIComponent(projectId)}/issues/derive`, {}),
+  createIssue: (projectId: string, body: Record<string, unknown>) => postJson<{ issue_id: string }>(`/api/projects/${encodeURIComponent(projectId)}/issues`, body),
+  issue: (projectId: string, issueId: string) => requestJson<IssueDetail>(`/api/projects/${encodeURIComponent(projectId)}/issues/${encodeURIComponent(issueId)}`),
+  setIssueStatus: (projectId: string, issueId: string, status: string) => postJson<{ status: string }>(`/api/projects/${encodeURIComponent(projectId)}/issues/${encodeURIComponent(issueId)}/status`, { status }),
 };
 
 export function artifactUrl(runId: string, key: string): string {

@@ -59,6 +59,38 @@ export const ARTIFACT_LINKS: { manifestKey: string; serveKey: string; label: str
 
 export const REPORT_LINK = { manifestKey: "report", serveKey: "report", label: "レポート" };
 
+export const CATEGORY_LABELS: Record<string, string> = {
+  MISSING_KNOWLEDGE: "知識の不足",
+  INCORRECT_KNOWLEDGE: "知識の内容違い",
+  AMBIGUOUS_KNOWLEDGE: "解釈の曖昧さ",
+  SOURCE_MISMATCH: "原文との不整合",
+  UNANSWERABLE_QUESTION: "答えられない質問",
+  STRUCTURAL_PROBLEM: "構造上の問題",
+  EXTERNAL_FINDING: "外部システムの指摘",
+  PROVENANCE_PROBLEM: "根拠の問題",
+};
+
+export const SEVERITY_LABELS: Record<string, string> = { high: "高", medium: "中", low: "低" };
+
+export const STATUS_LABELS: Record<string, string> = {
+  OPEN: "未対応",
+  INVESTIGATING: "確認中",
+  NEEDS_DECISION: "判断待ち",
+  PROPOSED: "修正提案あり",
+  APPLIED: "適用済み",
+  VERIFIED: "検証済み",
+  DEFERRED: "対応保留",
+  ACCEPTED: "受容済み",
+};
+
+export const OPEN_STATUSES: ReadonlySet<string> = new Set(["OPEN", "INVESTIGATING", "NEEDS_DECISION", "PROPOSED"]);
+
+export const SOURCE_KIND_LABELS: Record<string, string> = {
+  FIDELITY: "忠実性監査",
+  VALIDATION: "検証",
+  USER: "ユーザーの指摘",
+};
+
 export const STAGE_ORDER: PipelineState[] = [
   "INGESTING", "EXTRACTING_RULES", "AWAITING_APPROVAL", "GENERATING_CQ", "DEFINING_TERMS",
   "DESIGNING_ONTOLOGY", "GENERATING_SPARQL", "VALIDATING", "REPAIRING", "AUDITING_FIDELITY", "COMPLETED",

@@ -1,8 +1,8 @@
-import type { ReactNode } from "react";
-import { api, type ProjectSummary } from "../api.js";
-import { CountStat, EmptyNote, ErrorNote, PageHeader, PassFail, StatusBadge, formatDateTime } from "../components.js";
-import { useFetch } from "../hooks.js";
-import { STAGE_LABELS } from "../states.js";
+import { useState, type ChangeEvent, type ReactNode } from "react";
+import { api, type Issue, type ProjectSummary } from "../api.js";
+import { CountStat, EmptyNote, ErrorNote, IssueStatusBadge, PageHeader, PassFail, StatusBadge, formatDateTime } from "../components.js";
+import { errorText, useFetch } from "../hooks.js";
+import { CATEGORY_LABELS, SEVERITY_LABELS, STAGE_LABELS } from "../states.js";
 
 export function ProjectPage({ projectId }: { projectId: string }): ReactNode {
   const { data, error, loading } = useFetch(() => api.project(projectId), 5000);
@@ -14,6 +14,22 @@ export function ProjectPage({ projectId }: { projectId: string }): ReactNode {
 
 function ProjectDetail({ summary }: { summary: ProjectSummary }): ReactNode {
   const { project, runs, counts } = summary;
+  const issues = useFetch(() => api.listProjectIssues(project.project_id), 5000);
+  const [deriveResult, setDeriveResult] = useState<string | null>(null);
+  const [deriveBusy, setDeriveBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const derive = async () => {
+    setDeriveBusy(true);
+    try {
+      const result = await api.deriveIssues(project.project_id);
+      setDeriveResult(`取り出し完了: 新規 ${result.created} 件、再導出 ${result.updated} 件`);
+      issues.reload();
+    } catch (deriveError) {
+      setDeriveResult(errorText(deriveError));
+    } finally {
+      setDeriveBusy(false);
+    }
+  };
   return (
     <>
       <PageHeader title={project.name} subtitle={project.description === "" ? "説明は未設定です" : project.description} />
@@ -38,6 +54,15 @@ function ProjectDetail({ summary }: { summary: ProjectSummary }): ReactNode {
             </div>
           </div>
         )}
+      <IssueSection
+        issues={issues}
+        deriveBusy={deriveBusy}
+        deriveResult={deriveResult}
+        onDerive={() => void derive()}
+        onCreate={() => setCreating(true)}
+        creating={creating}
+        onCloseCreate={() => setCreating(false)}
+      />
       <h2 style={{ fontSize: 15, marginTop: 24 }}>実行</h2>
       {runs.length === 0
         ? <EmptyNote>実行がありません。</EmptyNote>
@@ -57,4 +82,109 @@ function ProjectDetail({ summary }: { summary: ProjectSummary }): ReactNode {
         )}
     </>
   );
+}
+
+interface IssueSectionProps {
+  issues: { data: Issue[] | null; error: string | null; reload: () => void };
+  deriveBusy: boolean;
+  deriveResult: string | null;
+  creating: boolean;
+  onDerive: () => void;
+  onCreate: () => void;
+  onCloseCreate: () => void;
+}
+
+function IssueSection({ issues, deriveBusy, deriveResult, creating, onDerive, onCreate, onCloseCreate }: IssueSectionProps): ReactNode {
+  return (
+    <>
+      <div className="actions-row">
+        <h2 style={{ fontSize: 15, margin: 0 }}>問題・改善事項</h2>
+        <button type="button" disabled={deriveBusy} onClick={onDerive}>{deriveBusy ? "取り出し中…" : "監査・検証から問題を取り出す"}</button>
+        <button type="button" onClick={onCreate}>問題を新規作成</button>
+        {deriveResult !== null && <span className="hint">{deriveResult}</span>}
+      </div>
+      {issues.error !== null && <ErrorNote message={issues.error} />}
+      {(issues.data ?? []).length === 0
+        ? <p className="hint">問題はありません。「監査・検証から問題を取り出す」で忠実性監査や検証の所見を取り込めます。</p>
+        : (
+          <table className="data">
+            <thead><tr><th>タイトル</th><th>分類</th><th>重要度</th><th>状態</th><th>更新</th></tr></thead>
+            <tbody>
+              {(issues.data ?? []).map((issue) => (
+                <tr key={issue.issue_id}>
+                  <td><a href={`#/projects/${encodeURIComponent(issue.project_id)}/issues/${encodeURIComponent(issue.issue_id)}`}>{issue.title}</a></td>
+                  <td>{CATEGORY_LABELS[issue.category] ?? issue.category}</td>
+                  <td>{SEVERITY_LABELS[issue.severity] ?? issue.severity}</td>
+                  <td><IssueStatusBadge status={issue.status} /></td>
+                  <td>{formatDateTime(issue.updated_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      {creating && <CreateIssueDialog onClose={onCloseCreate} />}
+    </>
+  );
+}
+
+function CreateIssueDialog({ onClose }: { onClose: () => void }): ReactNode {
+  const [form, setForm] = useState({ title: "", description: "", category: "AMBIGUOUS_KNOWLEDGE", severity: "medium", citation: "" });
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = (key: keyof typeof form) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setForm({ ...form, [key]: event.target.value });
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const projectId = currentProjectId();
+      const created = await api.createIssue(projectId, form);
+      window.location.hash = `#/projects/${encodeURIComponent(projectId)}/issues/${encodeURIComponent(created.issue_id)}`;
+      onClose();
+    } catch (createError) {
+      setError(errorText(createError));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="modal-overlay" role="dialog" aria-label="問題を新規作成">
+      <div className="modal">
+        <h3 style={{ marginTop: 0 }}>問題を新規作成</h3>
+        <div className="form-field">
+          <label htmlFor="issue-title">タイトル（必須）</label>
+          <input id="issue-title" type="text" value={form.title} onChange={set("title")} />
+        </div>
+        <div className="form-field">
+          <label htmlFor="issue-desc">説明</label>
+          <textarea id="issue-desc" rows={3} value={form.description} onChange={set("description")} />
+        </div>
+        <div className="form-field">
+          <label htmlFor="issue-category">分類</label>
+          <select id="issue-category" value={form.category} onChange={set("category")}>
+            {Object.entries(CATEGORY_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </div>
+        <div className="form-field">
+          <label htmlFor="issue-severity">重要度</label>
+          <select id="issue-severity" value={form.severity} onChange={set("severity")}>
+            {Object.entries(SEVERITY_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </div>
+        <div className="form-field">
+          <label htmlFor="issue-citation">原文の引用（任意）</label>
+          <textarea id="issue-citation" rows={2} value={form.citation} onChange={set("citation")} placeholder="原文から貼り付けた一文" />
+        </div>
+        {error !== null && <ErrorNote message={error} />}
+        <div className="wizard-actions">
+          <button type="button" onClick={onClose} disabled={busy}>キャンセル</button>
+          <button type="button" className="primary" onClick={() => void submit()} disabled={busy || form.title.trim() === ""}>{busy ? "作成中…" : "作成する"}</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function currentProjectId(): string {
+  const parts = window.location.hash.replace(/^#\/?/, "").split("/");
+  return parts[1] ?? "";
 }

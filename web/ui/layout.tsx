@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
 import type { Route } from "./router.js";
+import { api } from "./api.js";
+import { useFetch } from "./hooks.js";
+import { OPEN_STATUSES } from "./states.js";
 
 export interface Crumb {
   label: string;
@@ -20,13 +23,16 @@ export function Layout({ route, crumbs, children }: { route: Route; crumbs: Crum
 
 function Sidebar({ route }: { route: Route }): ReactNode {
   const homeActive = route.name === "home" || route.name === "new-project";
-  const projectActive = route.name === "projects" || route.name === "project" || route.name === "run";
+  const projectActive = route.name === "projects" || route.name === "project" || route.name === "run" || route.name === "issue";
+  const issuesActive = route.name === "issues";
+  const openCount = useFetch(() => api.listAllIssues(), 10000).data?.filter((issue) => OPEN_STATUSES.has(issue.status)).length ?? 0;
   return (
     <aside className="sidebar" aria-label="グローバルナビゲーション">
       <div className="brand">Knowledge Studio</div>
       <nav>
         <a href="#/" className={homeActive ? "active" : ""}>ホーム</a>
         <a href="#/projects" className={projectActive ? "active" : ""}>プロジェクト</a>
+        <a href="#/issues" className={issuesActive ? "active" : ""}>問題・改善事項{openCount > 0 && <span className="nav-count">{openCount}</span>}</a>
       </nav>
       <div className="spacer" />
       <a className="legacy-link" href="/console">実行コンソール（旧）</a>

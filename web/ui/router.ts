@@ -6,11 +6,14 @@ export type Route =
   | { name: "new-project" }
   | { name: "project"; projectId: string }
   | { name: "run"; runId: string }
+  | { name: "issues" }
+  | { name: "issue"; projectId: string; issueId: string }
   | { name: "not-found" };
 
 export function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   if (parts.length === 0) return { name: "home" };
+  if (parts[0] === "issues" && parts.length === 1) return { name: "issues" };
   if (parts[0] === "projects") return projectsRoute(parts);
   if (parts[0] === "runs" && parts.length === 2) return { name: "run", runId: safeDecode(parts[1]) };
   return { name: "not-found" };
@@ -18,9 +21,10 @@ export function parseHash(hash: string): Route {
 
 function projectsRoute(parts: string[]): Route {
   if (parts.length === 1) return { name: "projects" };
-  if (parts.length !== 2) return { name: "not-found" };
-  if (parts[1] === "new") return { name: "new-project" };
-  return { name: "project", projectId: safeDecode(parts[1]) };
+  if (parts[1] === "new" && parts.length === 2) return { name: "new-project" };
+  if (parts.length === 4 && parts[2] === "issues") return { name: "issue", projectId: safeDecode(parts[1]), issueId: safeDecode(parts[3]) };
+  if (parts.length === 2) return { name: "project", projectId: safeDecode(parts[1]) };
+  return { name: "not-found" };
 }
 
 function safeDecode(value: string): string {

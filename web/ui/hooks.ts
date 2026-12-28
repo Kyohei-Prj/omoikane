@@ -10,10 +10,11 @@ export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function useFetch<T>(load: () => Promise<T>, pollMs?: number): FetchState<T> {
+export function useFetch<T>(load: () => Promise<T>, pollMs?: number): FetchState<T> & { reload: () => void } {
   const [state, setState] = useState<FetchState<T>>({ data: null, error: null, loading: true });
   const loadRef = useRef(load);
   loadRef.current = load;
+  const reloadRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     let alive = true;
     let lastJson = "";
@@ -28,6 +29,7 @@ export function useFetch<T>(load: () => Promise<T>, pollMs?: number): FetchState
         if (alive) setState((prev) => ({ ...prev, error: errorText(error), loading: false }));
       }
     };
+    reloadRef.current = () => void run();
     void run();
     const timer = pollMs === undefined ? undefined : setInterval(() => void run(), pollMs);
     return () => {
@@ -35,5 +37,5 @@ export function useFetch<T>(load: () => Promise<T>, pollMs?: number): FetchState
       if (timer !== undefined) clearInterval(timer);
     };
   }, [pollMs]);
-  return state;
+  return { ...state, reload: () => reloadRef.current() };
 }

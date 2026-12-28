@@ -6,6 +6,8 @@ import { ProjectsPage } from "./pages/projects.js";
 import { NewProjectPage } from "./pages/new-project.js";
 import { ProjectPage } from "./pages/project.js";
 import { RunPage } from "./pages/run.js";
+import { IssuesPage } from "./pages/issues.js";
+import { IssueDetailPage } from "./pages/issue-detail.js";
 import { NotFoundPage } from "./pages/not-found.js";
 import type { ReactNode } from "react";
 import "./styles.css";
@@ -23,6 +25,8 @@ function viewFor(route: Route): { page: ReactNode; crumbs: Crumb[] } {
     case "new-project": return { page: <NewProjectPage />, crumbs: homeProjectCrumbs().concat([{ label: "新規プロジェクト" }]) };
     case "project": return { page: <ProjectPage projectId={route.projectId} />, crumbs: homeProjectCrumbs().concat([{ label: "プロジェクト詳細" }]) };
     case "run": return { page: <RunPage runId={route.runId} />, crumbs: homeProjectCrumbs().concat([{ label: route.runId }]) };
+    case "issues": return { page: <IssuesPage />, crumbs: [{ label: "ホーム", href: "#/" }, { label: "問題・改善事項" }] };
+    case "issue": return { page: <IssueDetailPage projectId={route.projectId} issueId={route.issueId} />, crumbs: homeProjectCrumbs().concat([{ label: "問題・改善事項", href: "#/issues" }, { label: route.issueId }]) };
     default: return { page: <NotFoundPage />, crumbs: [{ label: "ホーム", href: "#/" }] };
   }
 }
