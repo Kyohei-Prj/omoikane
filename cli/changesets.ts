@@ -36,11 +36,15 @@ function changesetFile(runDir: string, changeSetId: string): string {
   return join(changesetsDir(runDir), `${changeSetId}.json`);
 }
 
+export const CHANGESET_ID_RE = /^CS-[A-Za-z0-9-]+$/;
+
 export function parseChangeSet(value: unknown): ChangeSet {
   const record = asRecord(value, "changeset");
   const validation = asRecord(record.validation ?? {}, "changeset.validation");
+  const changeSetId = asString(record.change_set_id, "changeset.change_set_id");
+  if (!CHANGESET_ID_RE.test(changeSetId)) throw new Error(`invalid changeset id: ${changeSetId}`);
   return {
-    change_set_id: asString(record.change_set_id, "changeset.change_set_id"),
+    change_set_id: changeSetId,
     project_id: asString(record.project_id, "changeset.project_id"),
     run_id: asString(record.run_id, "changeset.run_id"),
     proposal_id: asString(record.proposal_id, "changeset.proposal_id"),
@@ -148,6 +152,20 @@ function readManifestRunId(runDir: string): unknown {
   } catch {
     return null;
   }
+}
+
+export function resolveProjectIdForRun(repoRoot: string, runId: string): string {
+  const projectsDir = join(repoRoot, "workspace", "projects");
+  if (!existsSync(projectsDir)) return "";
+  for (const projectId of readdirSync(projectsDir)) {
+    try {
+      const project = JSON.parse(readFileSync(join(projectsDir, projectId, "project.json"), "utf-8")) as { run_ids?: unknown };
+      if (Array.isArray(project.run_ids) && project.run_ids.includes(runId)) return projectId;
+    } catch {
+      continue;
+    }
+  }
+  return "";
 }
 
 export function changesetFilePath(runDir: string, changeSetId: string, side: "before" | "after", family: string): string | null {

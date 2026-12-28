@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { mustRunPython, parseReplyObject, readRunJson, readRunText, repoPath, runPath, runPython, runValidationIteration, schemaGate, writeRunJson, type PythonResult } from "./gates.js";
 import { arrayReply, persistSparql } from "./stages.js";
 import { asRecord, asString, parseManifest, type JsonRecord, type Manifest, type PipelineCtx } from "./types.js";
+import { createChangeSet, resolveProjectIdForRun } from "./changesets.js";
 
 export type RevisionTarget = "rules" | "cqs" | "glossary" | "ontology" | "queries";
 export const REVISION_TARGETS: RevisionTarget[] = ["rules", "cqs", "glossary", "ontology", "queries"];
@@ -215,6 +216,7 @@ async function failProposal(ctx: PipelineCtx, proposal: Proposal, preDir: string
   restoreArtifacts(ctx, preDir);
   setProposalStatus(ctx, proposal.proposal_id, "failed", message);
   appendChatEntry(ctx, { role: "system", kind: "apply", proposal_id: proposal.proposal_id, result: "failed", summary: message });
+  recordAppliedChangeSet(ctx, proposal, "failed", { iteration: null, passed: null });
   console.error(message);
   console.log(JSON.stringify({ proposal_id: proposal.proposal_id, status: "failed", error: message }));
   return 1;
@@ -224,8 +226,22 @@ async function appliedProposal(ctx: PipelineCtx, proposal: Proposal): Promise<nu
   const run = await runValidationIteration(ctx);
   setProposalStatus(ctx, proposal.proposal_id, "applied");
   appendChatEntry(ctx, { role: "system", kind: "apply", proposal_id: proposal.proposal_id, result: "applied", iteration: run.iteration, passed: run.passed });
+  recordAppliedChangeSet(ctx, proposal, "applied", { iteration: Number(run.iteration), passed: run.passed });
   console.log(JSON.stringify({ proposal_id: proposal.proposal_id, status: "applied", iteration: run.iteration, passed: run.passed }));
   return 0;
+}
+
+function recordAppliedChangeSet(ctx: PipelineCtx, proposal: Proposal, status: "applied" | "failed", validation: { iteration: number | null; passed: boolean | null }): void {
+  createChangeSet(ctx.runDir, {
+    projectId: resolveProjectIdForRun(ctx.repoRoot, String(ctx.runId)),
+    runId: String(ctx.runId),
+    proposalId: proposal.proposal_id,
+    title: proposal.summary,
+    description: proposal.instruction,
+    status,
+    validation,
+    affected: [proposal.target],
+  });
 }
 
 export async function applyRevisionCommand(ctx: PipelineCtx, proposalId: string): Promise<number> {

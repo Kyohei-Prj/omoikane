@@ -8,7 +8,7 @@ import { parseManifest, parseRunId, THINKING_LEVELS, type Manifest, type Pipelin
 import { allocateProjectId, dateStamp, listProjects, PROJECT_ID_RE, readProject, writeProject, type Project } from "./projects.js";
 import { allocateUserIssueId, ISSUE_CATEGORIES, ISSUE_SEVERITIES, ISSUE_STATUSES, listIssues, readIssue, writeIssue, type Issue, type IssueEvidence } from "./issues.js";
 import { deriveIssuesForRun } from "./issue-derive.js";
-import { CHANGESET_FILES, changesetFilePath, createChangeSet, listChangeSetsInRun, readChangeSet, type ChangeSet } from "./changesets.js";
+import { CHANGESET_FILES, changesetFilePath, createChangeSet, listChangeSetsInRun, readChangeSet, resolveProjectIdForRun, CHANGESET_ID_RE, type ChangeSet } from "../cli/changesets.js";
 import { createVersion, findVersion, listVersions, versionFilePath, type Version } from "./versions.js";
 
 type ViewGroup = "running" | "awaiting" | "needs-review" | "failed" | "completed";
@@ -60,7 +60,6 @@ const MAX_NAME_LENGTH = 200;
 const MAX_DESCRIPTION_LENGTH = 2000;
 const ISSUE_ID_RE = /^ISSUE-[A-Za-z0-9-]+$/;
 const CHAT_STATES: ReadonlySet<PipelineState> = new Set(["COMPLETED", "NEEDS_REVIEW"]);
-const CHANGESET_ID_RE = /^CS-[A-Za-z0-9-]+$/;
 const VERSION_ID_RE = /^V-[A-Za-z0-9-]+$/;
 const PORT = portOf(process.env.PORT);
 
@@ -547,9 +546,7 @@ async function handleProposalApply(ctx: Ctx): Promise<boolean> {
   requireProposal(runId, pid);
   assertNoActive();
   assertChatAllowed(requireManifest(runId));
-  const output = await runChatCli(runId, ["apply-revision", runId, pid], "");
-  recordChangeSet(runId, pid, cliResultJson(output.stdout));
-  sendCliResult(ctx.res, output);
+  sendCliResult(ctx.res, await runChatCli(runId, ["apply-revision", runId, pid], ""));
   return true;
 }
 
@@ -558,8 +555,19 @@ async function handleProposalReject(ctx: Ctx): Promise<boolean> {
   const pid = proposalIdOf(ctx);
   requireManifest(runId);
   requireProposal(runId, pid);
+  const proposal = readProposalRecord(runId, pid);
+  if (proposal === null || proposal.status !== "pending") throw new HttpError(409, `proposal is not pending (${proposal?.status ?? "unknown"})`);
   rejectProposalFile(runId, pid);
-  recordChangeSet(runId, pid, null);
+  createChangeSet(runDirOf(runId), {
+    projectId: resolveProjectIdForRun(ROOT, runId),
+    runId,
+    proposalId: pid,
+    title: proposal.summary ?? pid,
+    description: proposal.instruction ?? "",
+    status: "rejected",
+    validation: { iteration: null, passed: null },
+    affected: typeof proposal.target === "string" ? [proposal.target] : [],
+  });
   sendJson(ctx.res, 200, { proposal_id: pid, status: "rejected" });
   return true;
 }
@@ -574,36 +582,10 @@ function readProposalRecord(runId: string, pid: string): ProposalRecord | null {
   }
 }
 
-function recordChangeSet(runId: string, pid: string, result: Record<string, unknown> | null): void {
-  try {
-    const runDir = runDirOf(runId);
-    if (listChangeSetsInRun(runDir).some((item) => item.proposal_id === pid)) return;
-    const proposal = readProposalRecord(runId, pid);
-    const status = proposal === null ? "pending" : proposal.status;
-    if (status !== "applied" && status !== "failed" && status !== "rejected") return;
-    createChangeSet(runDir, {
-      projectId: findProjectIdOfRun(runId),
-      runId,
-      proposalId: pid,
-      title: proposal?.summary ?? pid,
-      description: proposal?.instruction ?? "",
-      status,
-      validation: { iteration: iterationOrNull(result?.iteration), passed: boolOrNull(result?.passed) },
-      affected: typeof proposal?.target === "string" ? [proposal.target] : [],
-    });
-  } catch (error) {
-    console.error(`changeset record failed for ${runId}/${pid}: ${String(error)}`);
-  }
-}
-
 function iterationOrNull(value: unknown): number | null {
   if (typeof value === "number") return value;
   if (typeof value !== "string" || !/^\d+$/.test(value)) return null;
   return Number(value);
-}
-
-function boolOrNull(value: unknown): boolean | null {
-  return typeof value === "boolean" ? value : null;
 }
 
 function findProjectIdOfRun(runId: string): string {
@@ -611,12 +593,21 @@ function findProjectIdOfRun(runId: string): string {
   return match?.project_id ?? "";
 }
 
+function projectNameOfRun(runId: string): string {
+  const projectId = findProjectIdOfRun(runId);
+  if (projectId === "") return "";
+  return readProject(PROJECTS_DIR, projectId)?.name ?? "";
+}
+
+function allRunDirs(): string[] {
+  if (!existsSync(RUNS_DIR)) return [];
+  return readdirSync(RUNS_DIR).map((name) => join(RUNS_DIR, name));
+}
+
 function findChangeSetRun(changeSetId: string): { runDir: string; changeSet: ChangeSet; projectName: string } | null {
-  for (const project of listProjects(PROJECTS_DIR)) {
-    for (const runId of project.run_ids) {
-      const changeSet = readChangeSet(runDirOf(runId), changeSetId);
-      if (changeSet !== null) return { runDir: runDirOf(runId), changeSet, projectName: project.name };
-    }
+  for (const runDir of allRunDirs()) {
+    const changeSet = readChangeSet(runDir, changeSetId);
+    if (changeSet !== null) return { runDir, changeSet, projectName: projectNameOfRun(changeSet.run_id) };
   }
   return null;
 }
@@ -628,8 +619,7 @@ function changesetIdOf(ctx: Ctx): string {
 }
 
 async function handleListChangeSets(ctx: Ctx): Promise<boolean> {
-  const all = listProjects(PROJECTS_DIR).flatMap((project) =>
-    project.run_ids.flatMap((runId) => listChangeSetsInRun(runDirOf(runId)).map((changeSet) => ({ changeSet, projectName: project.name }))));
+  const all = allRunDirs().flatMap((runDir) => listChangeSetsInRun(runDir).map((changeSet) => ({ changeSet, projectName: projectNameOfRun(changeSet.run_id) })));
   sendJson(ctx.res, 200, all.sort((a, b) => b.changeSet.created_at.localeCompare(a.changeSet.created_at)));
   return true;
 }
@@ -659,6 +649,9 @@ async function handleLinkChangeSetIssues(ctx: Ctx): Promise<boolean> {
   const body = await parseObjectBody(ctx.req);
   const ids = body.issue_ids;
   if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) throw new HttpError(400, "issue_ids must be a string array");
+  for (const id of ids as string[]) {
+    if (!ISSUE_ID_RE.test(id) || readIssue(PROJECTS_DIR, found.changeSet.project_id, id) === null) throw new HttpError(400, `unknown issue: ${id}`);
+  }
   const updated = { ...found.changeSet, issue_ids: [...new Set(ids as string[])] };
   writeChangeSetFile(found.runDir, updated);
   sendJson(ctx.res, 200, updated);

@@ -171,6 +171,7 @@ U4 ではユーザーが手動で変更できる。APPLIED / VERIFIED への自�
 - 検証結果（iteration・passed）は apply-revision の stdout から記録する。
 - 差分ビューアは依存なしの LCS 行差分。対象ファイルはファミリーごとの主ファイル（rules.json・cqs.json・glossary.json・ontology.ttl・queries.json）。SPARQL の `.rq` ファイルは差分対象外。
 - 承認ゲートは既存の「適用ボタン」そのもの。適用前の prospective diff は作らない（AI パッチを dry-run する機構が現状ないため）。
+- 台帳の記録は `cli/chat.ts` の terminal 経路で行う。Web 経由の apply も CLI を subprocess で起動するため、両経路で同じ記録になる。store は `cli/changesets.ts`（パイプライン側の関心）。却下記録だけ Web サーバが行う（却下は Web 限定機能のため）。
 
 ## 保留・未接続項目（隠さないための記録）
 
