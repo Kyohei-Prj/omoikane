@@ -32,6 +32,7 @@ const ARTIFACTS: Record<string, { rel: string; contentType: string }> = {
   fidelity: { rel: "fidelity/fidelity.json", contentType: "application/json; charset=utf-8" },
   report: { rel: "report/report.md", contentType: "text/plain; charset=utf-8" },
   review: { rel: "review/review.json", contentType: "application/json; charset=utf-8" },
+  source: { rel: "source.txt", contentType: "text/plain; charset=utf-8" },
 };
 const STATIC_FILES: Record<string, { file: string; type: string }> = {
   "/": { file: "studio.html", type: "text/html; charset=utf-8" },

@@ -4,6 +4,7 @@ import { CountStat, ErrorNote, PageHeader, PassFail, StatusBadge } from "../comp
 import { errorText, useFetch } from "../hooks.js";
 import { ARTIFACT_LINKS, REPORT_LINK, STAGE_ARTIFACTS, STAGE_LABELS, STAGE_ORDER, STATE_LABELS, TERMINAL_STATES } from "../states.js";
 import { RunChatPanel } from "./run-chat.js";
+import { RunArtifacts } from "./run-artifacts.js";
 import type { ArtifactCounts } from "../api.js";
 import type { Manifest, PipelineState } from "../../../cli/types.js";
 
@@ -22,6 +23,7 @@ export function RunPage({ runId }: { runId: string }): ReactNode {
       <StageProgress manifest={manifest} />
       {TERMINAL_STATES.has(manifest.status) && counts !== null && <CompletionSummary counts={counts} />}
       {counts === null && TERMINAL_STATES.has(manifest.status) && <p className="hint">生成成果物はまだありません。</p>}
+      <RunArtifacts runId={manifest.run_id} />
       <RunChatPanel runId={manifest.run_id} status={manifest.status} />
       <ArtifactLinks manifest={manifest} />
       <EventLog events={events} />
