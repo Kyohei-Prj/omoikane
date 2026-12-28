@@ -476,7 +476,7 @@ async function handleCreateRun(ctx: Ctx): Promise<boolean> {
 async function handleRunDetail(ctx: Ctx): Promise<boolean> {
   const runId = validRunId(ctx);
   const manifest = requireManifest(runId);
-  sendJson(ctx.res, 200, { manifest, events: readEvents(runId), active: activeChild?.runId === runId });
+  sendJson(ctx.res, 200, { manifest, events: readEvents(runId), active: activeChild?.runId === runId, counts: countsOfRun(runId) });
   return true;
 }
 

@@ -39,6 +39,7 @@ export interface RunDetail {
   manifest: Manifest;
   events: Record<string, unknown>[];
   active: boolean;
+  counts: ArtifactCounts | null;
 }
 
 export interface JudgmentQuestion {

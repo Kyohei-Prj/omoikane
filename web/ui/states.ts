@@ -35,6 +35,29 @@ export const GROUP_META: Record<ViewGroup, { label: string; icon: string }> = {
 
 export const TERMINAL_STATES: ReadonlySet<PipelineState> = new Set(["COMPLETED", "FAILED", "NEEDS_REVIEW"]);
 
+export const STAGE_ARTIFACTS: Partial<Record<PipelineState, string[]>> = {
+  EXTRACTING_RULES: ["rules"],
+  GENERATING_CQ: ["cqs"],
+  DEFINING_TERMS: ["glossary"],
+  DESIGNING_ONTOLOGY: ["assertions", "ontology_ttl"],
+  GENERATING_SPARQL: ["queries"],
+  VALIDATING: ["validation"],
+  AUDITING_FIDELITY: ["fidelity"],
+  COMPLETED: ["report"],
+};
+
+export const ARTIFACT_LINKS: { key: string; label: string }[] = [
+  { key: "rules", label: "業務ルール" },
+  { key: "cqs", label: "業務上の質問" },
+  { key: "glossary", label: "用語" },
+  { key: "assertions", label: "公理の根拠" },
+  { key: "ttl", label: "オントロジー (TTL)" },
+  { key: "queries", label: "質問への回答方法" },
+  { key: "validation", label: "検証結果" },
+  { key: "fidelity", label: "忠実性監査" },
+  { key: "report", label: "レポート" },
+];
+
 export const STAGE_ORDER: PipelineState[] = [
   "INGESTING", "EXTRACTING_RULES", "AWAITING_APPROVAL", "GENERATING_CQ", "DEFINING_TERMS",
   "DESIGNING_ONTOLOGY", "GENERATING_SPARQL", "VALIDATING", "REPAIRING", "AUDITING_FIDELITY", "COMPLETED",
