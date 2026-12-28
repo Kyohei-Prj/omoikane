@@ -1,0 +1,463 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { extname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseManifest, parseRunId, THINKING_LEVELS, type Manifest, type PipelineState } from "../cli/types.js";
+
+type ViewGroup = "running" | "awaiting" | "needs-review" | "failed" | "completed";
+
+const VIEW_GROUPS: Record<PipelineState, ViewGroup> = {
+  INGESTING: "running", EXTRACTING_RULES: "running", GENERATING_CQ: "running", DEFINING_TERMS: "running",
+  DESIGNING_ONTOLOGY: "running", GENERATING_SPARQL: "running", VALIDATING: "running", REPAIRING: "running",
+  AUDITING_FIDELITY: "running", AWAITING_APPROVAL: "awaiting", NEEDS_REVIEW: "needs-review",
+  FAILED: "failed", COMPLETED: "completed",
+};
+const TERMINAL: ReadonlySet<PipelineState> = new Set(["COMPLETED", "FAILED", "NEEDS_REVIEW"]);
+const ATTENTION_GROUPS: ReadonlySet<ViewGroup> = new Set(["awaiting", "needs-review", "failed"]);
+const ARTIFACTS: Record<string, { rel: string; contentType: string }> = {
+  rules: { rel: "rules/rules.json", contentType: "application/json; charset=utf-8" },
+  cqs: { rel: "cqs/cqs.json", contentType: "application/json; charset=utf-8" },
+  glossary: { rel: "terminology/glossary.json", contentType: "application/json; charset=utf-8" },
+  assertions: { rel: "ontology/assertions.json", contentType: "application/json; charset=utf-8" },
+  ttl: { rel: "ontology/ontology.ttl", contentType: "text/plain; charset=utf-8" },
+  queries: { rel: "sparql/queries.json", contentType: "application/json; charset=utf-8" },
+  validation: { rel: "validation/final/validation.json", contentType: "application/json; charset=utf-8" },
+  fidelity: { rel: "fidelity/fidelity.json", contentType: "application/json; charset=utf-8" },
+  report: { rel: "report/report.md", contentType: "text/plain; charset=utf-8" },
+  review: { rel: "review/review.json", contentType: "application/json; charset=utf-8" },
+};
+const STATIC_FILES: Record<string, string> = { "/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css" };
+const STATIC_TYPES: Record<string, string> = { "index.html": "text/html; charset=utf-8", "app.js": "text/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8" };
+const ALLOWED_EXTS: ReadonlySet<string> = new Set([".md", ".markdown", ".txt", ".pdf", ".docx"]);
+const ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
+const WEB_DIR = join(ROOT, "web");
+const RUNS_DIR = join(ROOT, "workspace", "runs");
+const UPLOADS_DIR = join(ROOT, "workspace", "uploads");
+const RUN_RE = /^RUN-[A-Za-z0-9-]+$/;
+const SPARQL_RE = /^[A-Za-z0-9._-]+\.rq$/;
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+const PORT = portOf(process.env.PORT);
+
+interface RunSummary {
+  run_id: string; status: PipelineState; current_stage: string; approval_status: string;
+  attempts: number; max_attempts: number; audit_attempts: number; artifact_keys: string[];
+}
+interface Ctx { req: IncomingMessage; res: ServerResponse; pathname: string; segments: string[] }
+interface Route { matches: (c: Ctx) => boolean; run: (c: Ctx) => Promise<boolean> }
+
+class HttpError extends Error {
+  constructor(readonly status: number, message: string) { super(message); }
+}
+
+let activeChild: { runId: string; child: ChildProcess } | null = null;
+
+function portOf(raw: string | undefined): number {
+  const value = Number(raw ?? "4317");
+  return Number.isInteger(value) && value > 0 && value < 65536 ? value : 4317;
+}
+
+function sendJson(res: ServerResponse, status: number, value: unknown): void {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8" });
+  res.end(JSON.stringify(value));
+}
+
+function sendThrown(res: ServerResponse, error: unknown): void {
+  const status = error instanceof HttpError ? error.status : 500;
+  const message = error instanceof Error ? error.message : String(error);
+  sendJson(res, status, { error: message });
+}
+
+function runDirOf(runId: string): string {
+  return join(RUNS_DIR, runId);
+}
+
+function validRunId(ctx: Ctx): string {
+  const runId = ctx.segments[2] ?? "";
+  if (!RUN_RE.test(runId)) throw new HttpError(404, "run not found");
+  return runId;
+}
+
+function segmentAt(ctx: Ctx, index: number): string {
+  return ctx.segments[index] ?? "";
+}
+
+function readManifestMaybe(runId: string): Manifest | null {
+  try {
+    return parseManifest(JSON.parse(readFileSync(join(runDirOf(runId), "manifest.json"), "utf-8")) as unknown);
+  } catch { return null; }
+}
+
+function readManifestByDir(name: string): Manifest | null {
+  try {
+    return parseManifest(JSON.parse(readFileSync(join(RUNS_DIR, name, "manifest.json"), "utf-8")) as unknown);
+  } catch { return null; }
+}
+
+function requireManifest(runId: string): Manifest {
+  const manifest = readManifestMaybe(runId);
+  if (!manifest) throw new HttpError(404, "run not found");
+  return manifest;
+}
+
+function listManifests(): Manifest[] {
+  if (!existsSync(RUNS_DIR)) return [];
+  const found = readdirSync(RUNS_DIR).map(readManifestByDir);
+  return found.filter((m): m is Manifest => m !== null);
+}
+
+function summaryOf(manifest: Manifest): RunSummary {
+  const retry = manifest.retry;
+  return { run_id: manifest.run_id, status: manifest.status, current_stage: manifest.current_stage, approval_status: manifest.approval.status, attempts: retry.attempts, max_attempts: retry.max_attempts, audit_attempts: retry.audit_attempts, artifact_keys: Object.keys(manifest.artifacts) };
+}
+
+function attentionRank(status: PipelineState): number {
+  return ATTENTION_GROUPS.has(VIEW_GROUPS[status]) ? 0 : 1;
+}
+
+function compareSummaries(a: RunSummary, b: RunSummary): number {
+  return attentionRank(a.status) - attentionRank(b.status) || b.run_id.localeCompare(a.run_id);
+}
+
+function sortedSummaries(): RunSummary[] {
+  return listManifests().map(summaryOf).sort(compareSummaries);
+}
+
+function isRecordValue(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseEventLine(line: string): unknown {
+  try { return JSON.parse(line) as unknown; } catch { return null; }
+}
+
+function readEvents(runId: string): Record<string, unknown>[] {
+  const path = join(runDirOf(runId), "logs", "events.jsonl");
+  if (!existsSync(path)) return [];
+  const parsed = readFileSync(path, "utf-8").split("\n").filter(Boolean).map(parseEventLine);
+  return parsed.filter(isRecordValue).slice(-200);
+}
+
+function serveFile(res: ServerResponse, path: string, contentType: string): void {
+  if (!existsSync(path) || !statSync(path).isFile()) throw new HttpError(404, "not found");
+  res.writeHead(200, { "content-type": contentType });
+  res.end(readFileSync(path));
+}
+
+function artifactEntry(key: string): { rel: string; contentType: string } {
+  const entry = ARTIFACTS[key];
+  if (!entry) throw new HttpError(404, "artifact not found");
+  return entry;
+}
+
+function assertNoActive(): void {
+  if (activeChild) throw new HttpError(409, `run ${activeChild.runId} is active`);
+}
+
+function assertResumable(manifest: Manifest): void {
+  if (TERMINAL.has(manifest.status)) throw new HttpError(409, `run is terminal (${manifest.status})`);
+}
+
+function assertAwaiting(manifest: Manifest): void {
+  if (manifest.status !== "AWAITING_APPROVAL") throw new HttpError(409, "run is not awaiting approval");
+}
+
+function clearActive(child: ChildProcess): void {
+  if (activeChild?.child === child) activeChild = null;
+}
+
+function drainChild(child: ChildProcess): void {
+  child.stdout?.on("data", () => undefined);
+  child.stderr?.on("data", () => undefined);
+}
+
+function trackChild(runId: string, child: ChildProcess): void {
+  activeChild = { runId, child };
+  drainChild(child);
+  child.once("close", () => clearActive(child));
+  child.once("error", () => clearActive(child));
+}
+
+function spawnTracked(runId: string, args: string[], stdinMode: "ignore" | "pipe"): ChildProcess {
+  assertNoActive();
+  const child = spawn("bun", ["run", "cli/main.ts", ...args], { cwd: ROOT, stdio: [stdinMode, "pipe", "pipe"] });
+  trackChild(runId, child);
+  return child;
+}
+
+function waitForClose(child: ChildProcess): Promise<number> {
+  return new Promise((resolve) => child.once("close", (code) => resolve(code ?? 1)));
+}
+
+async function readBody(req: IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString("utf-8");
+}
+
+function assertRecord(value: unknown, message: string): Record<string, unknown> {
+  if (!isRecordValue(value)) throw new HttpError(400, message);
+  return value;
+}
+
+function parseJsonText(text: string): Record<string, unknown> {
+  let parsed: unknown;
+  try { parsed = JSON.parse(text) as unknown; } catch { throw new HttpError(400, "invalid JSON"); }
+  return assertRecord(parsed, "body must be an object");
+}
+
+async function parseObjectBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const text = await readBody(req);
+  return text.trim() === "" ? {} : parseJsonText(text);
+}
+
+function requiredString(body: Record<string, unknown>, key: string): string {
+  const value = body[key];
+  if (typeof value !== "string" || value === "") throw new HttpError(400, `${key} is required`);
+  return value;
+}
+
+function thinkingOf(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !(THINKING_LEVELS as readonly string[]).includes(value)) throw new HttpError(400, "invalid thinking");
+  return value;
+}
+
+function assertAllowedExt(filename: string): void {
+  if (!ALLOWED_EXTS.has(extname(filename).toLowerCase())) throw new HttpError(400, "unsupported file type");
+}
+
+function decodeBase64(value: string): Buffer {
+  const buffer = Buffer.from(value, "base64");
+  if (buffer.length > MAX_UPLOAD_BYTES) throw new HttpError(413, "file exceeds 20MB limit");
+  if (buffer.length === 0) throw new HttpError(400, "contentBase64 is empty");
+  return buffer;
+}
+
+function sanitizedName(filename: string): string {
+  const base = filename.split(/[\\/]/).pop() ?? "";
+  const clean = base.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "");
+  return clean === "" ? "upload" : clean;
+}
+
+function dateStamp(): string {
+  const now = new Date();
+  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("");
+}
+
+function existingRunNumbers(pattern: RegExp): number[] {
+  if (!existsSync(RUNS_DIR)) return [];
+  const matches = readdirSync(RUNS_DIR).map((name) => pattern.exec(name)).filter((m): m is RegExpExecArray => m !== null);
+  return matches.map((m) => Number(m[1]));
+}
+
+function allocateRunId(): string {
+  const date = dateStamp();
+  const numbers = existingRunNumbers(new RegExp(`^RUN-${date}-(\\d+)$`));
+  return parseRunId(`RUN-${date}-${String(Math.max(0, ...numbers) + 1).padStart(3, "0")}`);
+}
+
+interface UploadFile { filename: string; buffer: Buffer }
+
+function uploadFileOf(body: Record<string, unknown>): UploadFile {
+  const filename = requiredString(body, "filename");
+  assertAllowedExt(filename);
+  return { filename, buffer: decodeBase64(requiredString(body, "contentBase64")) };
+}
+
+function writeUpload(runId: string, file: UploadFile): string {
+  const dir = join(UPLOADS_DIR, runId);
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, sanitizedName(file.filename));
+  writeFileSync(path, file.buffer);
+  return path;
+}
+
+interface PreparedRun { runId: string; absPath: string; thinking?: string }
+
+function prepareUpload(body: Record<string, unknown>): PreparedRun {
+  const thinking = thinkingOf(body.thinking);
+  const runId = allocateRunId();
+  return { runId, absPath: writeUpload(runId, uploadFileOf(body)), thinking };
+}
+
+function runArgs(prepared: PreparedRun): string[] {
+  const base = ["run", prepared.absPath, "--run-id", prepared.runId];
+  return prepared.thinking ? [...base, "--thinking", prepared.thinking] : base;
+}
+
+function startCreatedRun(prepared: PreparedRun): string {
+  spawnTracked(prepared.runId, runArgs(prepared), "ignore");
+  return prepared.runId;
+}
+
+function createAndStart(body: Record<string, unknown>): string {
+  return startCreatedRun(prepareUpload(body));
+}
+
+function readRequiredJson(path: string): unknown {
+  try { return JSON.parse(readFileSync(path, "utf-8")) as unknown; } catch { throw new HttpError(404, "review not found"); }
+}
+
+function isAskedItem(value: unknown): boolean {
+  return isRecordValue(value) && Array.isArray(value.judgment_questions) && value.judgment_questions.length > 0;
+}
+
+function askedCount(runId: string): number {
+  const review = assertRecord(readRequiredJson(join(runDirOf(runId), "review", "review.json")), "review must be an object");
+  const items = Array.isArray(review.items) ? review.items : [];
+  return items.filter(isAskedItem).length;
+}
+
+function answersOf(body: Record<string, unknown>): string[] {
+  if (body.answers === undefined) return [];
+  if (!Array.isArray(body.answers) || body.answers.some((a) => typeof a !== "string")) throw new HttpError(400, "answers must be strings");
+  return body.answers;
+}
+
+function answersFor(body: Record<string, unknown>, asked: number): string[] {
+  const raw = answersOf(body);
+  return Array.from({ length: asked }, (_, i) => (raw[i] ?? "").replace(/[\r\n]+/g, " "));
+}
+
+function writeAnswers(child: ChildProcess, answers: string[]): void {
+  if (!child.stdin) return;
+  child.stdin.on("error", () => undefined);
+  child.stdin.write(answers.map((a) => `${a}\n`).join(""));
+}
+
+function startApprove(runId: string, body: Record<string, unknown>): ChildProcess {
+  const answers = answersFor(body, askedCount(runId));
+  const child = spawnTracked(runId, ["resume", runId], "pipe");
+  writeAnswers(child, answers);
+  return child;
+}
+
+function runReport(runId: string): Promise<number> {
+  return waitForClose(spawnTracked(runId, ["report", runId], "ignore"));
+}
+
+function sendReportResult(res: ServerResponse, runId: string, exitCode: number): void {
+  if (exitCode === 0) sendJson(res, 200, { runId, exitCode });
+  else sendJson(res, 500, { error: `report failed with exit code ${exitCode}`, runId, exitCode });
+}
+
+async function handleHealth(ctx: Ctx): Promise<boolean> {
+  sendJson(ctx.res, 200, { ok: true, activeRunId: activeChild?.runId ?? null });
+  return true;
+}
+
+async function handleListRuns(ctx: Ctx): Promise<boolean> {
+  sendJson(ctx.res, 200, sortedSummaries());
+  return true;
+}
+
+async function handleCreateRun(ctx: Ctx): Promise<boolean> {
+  assertNoActive();
+  const runId = createAndStart(await parseObjectBody(ctx.req));
+  sendJson(ctx.res, 201, { runId });
+  return true;
+}
+
+async function handleRunDetail(ctx: Ctx): Promise<boolean> {
+  const runId = validRunId(ctx);
+  const manifest = requireManifest(runId);
+  sendJson(ctx.res, 200, { manifest, events: readEvents(runId), active: activeChild?.runId === runId });
+  return true;
+}
+
+async function handleArtifact(ctx: Ctx): Promise<boolean> {
+  const entry = artifactEntry(segmentAt(ctx, 4));
+  serveFile(ctx.res, join(runDirOf(validRunId(ctx)), entry.rel), entry.contentType);
+  return true;
+}
+
+async function handleSparql(ctx: Ctx): Promise<boolean> {
+  const name = segmentAt(ctx, 4);
+  if (!SPARQL_RE.test(name)) throw new HttpError(404, "sparql file not found");
+  serveFile(ctx.res, join(runDirOf(validRunId(ctx)), "sparql", name), "text/plain; charset=utf-8");
+  return true;
+}
+
+async function handleResume(ctx: Ctx): Promise<boolean> {
+  const runId = validRunId(ctx);
+  assertResumable(requireManifest(runId));
+  spawnTracked(runId, ["resume", runId], "ignore");
+  sendJson(ctx.res, 202, { runId });
+  return true;
+}
+
+async function handleApprove(ctx: Ctx): Promise<boolean> {
+  const runId = validRunId(ctx);
+  assertAwaiting(requireManifest(runId));
+  startApprove(runId, await parseObjectBody(ctx.req));
+  sendJson(ctx.res, 202, { runId });
+  return true;
+}
+
+async function handleReport(ctx: Ctx): Promise<boolean> {
+  const runId = validRunId(ctx);
+  requireManifest(runId);
+  sendReportResult(ctx.res, runId, await runReport(runId));
+  return true;
+}
+
+async function handleStatic(ctx: Ctx): Promise<boolean> {
+  const file = STATIC_FILES[ctx.pathname];
+  if (!file) return false;
+  serveFile(ctx.res, join(WEB_DIR, file), STATIC_TYPES[file] ?? "text/plain; charset=utf-8");
+  return true;
+}
+
+function routeMatches(ctx: Ctx, method: string, pattern: readonly string[]): boolean {
+  return ctx.req.method === method && ctx.segments.length === pattern.length && pattern.every((seg, i) => seg === "" || seg === ctx.segments[i]);
+}
+
+const ROUTES: Route[] = [
+  { matches: (c) => c.req.method === "GET" && STATIC_FILES[c.pathname] !== undefined, run: handleStatic },
+  { matches: (c) => routeMatches(c, "GET", ["api", "health"]), run: handleHealth },
+  { matches: (c) => routeMatches(c, "GET", ["api", "runs"]), run: handleListRuns },
+  { matches: (c) => routeMatches(c, "POST", ["api", "runs"]), run: handleCreateRun },
+  { matches: (c) => routeMatches(c, "GET", ["api", "runs", ""]), run: handleRunDetail },
+  { matches: (c) => routeMatches(c, "GET", ["api", "runs", "", "artifact", ""]), run: handleArtifact },
+  { matches: (c) => routeMatches(c, "GET", ["api", "runs", "", "sparql", ""]), run: handleSparql },
+  { matches: (c) => routeMatches(c, "POST", ["api", "runs", "", "resume"]), run: handleResume },
+  { matches: (c) => routeMatches(c, "POST", ["api", "runs", "", "approve"]), run: handleApprove },
+  { matches: (c) => routeMatches(c, "POST", ["api", "runs", "", "report"]), run: handleReport },
+];
+
+async function dispatch(ctx: Ctx): Promise<boolean> {
+  for (const route of ROUTES) {
+    if (route.matches(ctx) && await route.run(ctx)) return true;
+  }
+  return false;
+}
+
+function decodeSegment(segment: string): string {
+  try { return decodeURIComponent(segment); } catch { throw new HttpError(404, "not found"); }
+}
+
+function segmentsOf(url: URL): string[] {
+  return url.pathname.split("/").filter(Boolean).map(decodeSegment);
+}
+
+function parseUrl(req: IncomingMessage): URL {
+  try { return new URL(req.url ?? "/", "http://localhost"); } catch { throw new HttpError(404, "not found"); }
+}
+
+function makeCtx(req: IncomingMessage, res: ServerResponse): Ctx {
+  const url = parseUrl(req);
+  return { req, res, pathname: url.pathname, segments: segmentsOf(url) };
+}
+
+async function handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  try {
+    if (!(await dispatch(makeCtx(req, res)))) sendJson(res, 404, { error: "not found" });
+  } catch (error) {
+    sendThrown(res, error);
+  }
+}
+
+createServer((req, res) => { void handleRequest(req, res); }).listen(PORT, () => {
+  console.log(`web ui listening on http://localhost:${PORT}`);
+});

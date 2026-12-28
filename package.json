@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "start": "bun run cli/main.ts"
+    "start": "bun run cli/main.ts",
+    "web": "bun run web/server.ts"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.12.0"
