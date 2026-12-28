@@ -34,6 +34,7 @@
   "project_id": "PROJ-20261228-001",
   "name": "受発注管理",
   "description": "業務領域の説明（任意）",
+  "documents": ["業務規程.pdf"],
   "run_ids": ["RUN-20261228-004"],
   "created_at": "2026-12-28T00:00:00.000Z"
 }

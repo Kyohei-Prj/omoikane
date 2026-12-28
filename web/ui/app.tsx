@@ -3,6 +3,8 @@ import { Layout, type Crumb } from "./layout.js";
 import { useHashRoute, type Route } from "./router.js";
 import { HomePage } from "./pages/home.js";
 import { ProjectsPage } from "./pages/projects.js";
+import { NewProjectPage } from "./pages/new-project.js";
+import { ProjectPage } from "./pages/project.js";
 import { NotFoundPage } from "./pages/not-found.js";
 import type { ReactNode } from "react";
 import "./styles.css";
@@ -17,8 +19,14 @@ function viewFor(route: Route): { page: ReactNode; crumbs: Crumb[] } {
   switch (route.name) {
     case "home": return { page: <HomePage />, crumbs: [{ label: "ホーム" }] };
     case "projects": return { page: <ProjectsPage />, crumbs: [{ label: "ホーム", href: "#/" }, { label: "プロジェクト" }] };
+    case "new-project": return { page: <NewProjectPage />, crumbs: homeProjectCrumbs().concat([{ label: "新規プロジェクト" }]) };
+    case "project": return { page: <ProjectPage projectId={route.projectId} />, crumbs: homeProjectCrumbs().concat([{ label: "プロジェクト詳細" }]) };
     default: return { page: <NotFoundPage />, crumbs: [{ label: "ホーム", href: "#/" }] };
   }
+}
+
+function homeProjectCrumbs(): Crumb[] {
+  return [{ label: "ホーム", href: "#/" }, { label: "プロジェクト", href: "#/projects" }];
 }
 
 const rootElement = document.getElementById("root");
