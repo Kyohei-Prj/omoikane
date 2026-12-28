@@ -15,6 +15,45 @@ LLM 工程は pi SDK 経由でローカルの llama-server を使います。決
 
 状態は13状態機械で管理し、`workspace/runs/<run_id>/manifest.json` に永続化します。状態変更の入口は `scripts/state/transition.py` ただ1つです。TypeScript 側は manifest を読むだけなので、CLI と Web で状態の概念がぶつかりません。
 
+## 各工程の詳細
+
+下表は実行順の主要工程です。「担当」は処理を行う agent 定義（`.pi/agents/`）または Python スクリプトです。LLM 工程は stage ごとに新しい pi SDK session で実行し、返答を JSON スキーマと gate で検証してから成果物として確定します。
+
+| 工程（状態） | 担当 | 成果物 | gate |
+|---|---|---|---|
+| 取込（INGESTING） | Python（`extract_docx.py`、`extract_pdf.py`、`normalize_text.py`） | `source.txt`、`source-normalized.txt` | なし |
+| ルール抽出（EXTRACTING_RULES） | rule-analyst | `rules/rules.json` | rule.schema.json、レビュー選別 |
+| レビュー承認（AWAITING_APPROVAL） | 人間 | `review/review.json` の回答 | review.schema.json |
+| CQ生成（GENERATING_CQ） | cq-designer | `cqs/cqs.json` | cq.schema.json、`check_references.py` |
+| 用語定義（DEFINING_TERMS） | ontology-engineer | `terminology/glossary.json` | glossary.schema.json、`check_references.py` |
+| オントロジー設計（DESIGNING_ONTOLOGY） | ontology-engineer | `ontology/assertions.json`、`ontology/ontology.ttl` | axiom.schema.json、`check_provenance.py`、`parse_turtle.py` |
+| SPARQL生成（GENERATING_SPARQL） | query-engineer | `sparql/*.rq`、`sparql/queries.json` | `parse_turtle.py`、`check_sparql.py` |
+| 検証（VALIDATING） | Python | `validation/iteration-NN/` | 下記「検証と修復」 |
+| 忠実性監査（AUDITING_FIDELITY） | fidelity-auditor | `fidelity/fidelity.json` | fidelity.schema.json |
+| レポート（COMPLETED） | Python（`generate_report.py`、`fingerprint.py`） | `report/report.md` | モデル fingerprint の記録 |
+
+### レビュー承認
+
+`review_triage.py` がルール抽出の結果から、未解決かつ（影響が high または設計を左右する）曖昧点だけを選別してレビュー項目にします。各項目は判断質問とか番号付き解釈の候補を持ちます。回答は `review/review.json` に `RESOLVED` として書き戻されます。判断しない項目は `UNSPECIFIED` のまま保持され、「未規定であること」が記録に残ります。CLI では exit code 3 で停止し、Web コンソールでは承認パネルから回答または全件 UNSPECIFIED 承認を行います。
+
+### 検証と修復（VALIDATING / REPAIRING）
+
+検証 iteration は SHACL 検証、SPARQL 実行、Turtle パース、SPARQL チェック、出典チェックの5 gate を実行し、`collect_validation.py` が結果を `validation/iteration-NN/` に集約します。失敗時は validation-analyst が診断し、failure.schema.json 準拠の失敗報告を出力します。routing は根本原因別に分かれます。
+
+- 公理と TTL の問題: `upsert_axioms`、`remove_axiom_ids`、任意の `ttl` からなる最小パッチを `apply_repair.py` で適用します。schema 検証は適用内で行われます
+- ルール、CQ、用語集、SPARQL の問題: 該当 agent が成果物全体を再生成します
+- 修復ラウンドの前後で5成果物 family のスナップショットを取り、`check_repair_diff.py` が対象外差分を検出します
+
+修復の retry 上限は検証5回、監査2回です（manifest の `max_attempts` と `max_audit_attempts`）。診断が不可能な失敗（UNKNOWN、MULTIPLE_CAUSES、VALIDATION_INFRA_ISSUE など）または上限超過は `NEEDS_REVIEW` に遷移し、レポートを生成して停止します。
+
+### 忠実性監査
+
+fidelity-auditor が原文とオントロジーを照合し、ズレを findings（FID-NNN）として `fidelity/fidelity.json` に記録します。`passed` が false の場合、`triage_fidelity.py` が findings を修復指示に変換して検証失敗と同じ修復経路に入ります。修復後は再監査し、過去の findings は `fidelity/round-NNN.json` として残します。
+
+### 完了後
+
+`COMPLETED` と `NEEDS_REVIEW` の run はチャットで成果物への質問と修正指示を受け付けます。修正は提案→確認→反映の3段階で、反映時に検証が再実行されます。詳細は Web Run Console の節を参照してください。
+
 ## 要件
 
 - Python 3.12 以上と [uv](https://docs.astral.sh/uv/)
