@@ -134,6 +134,40 @@ def test_multi_failure_still_checks_non_target_axiom(tmp_path):
     assert result.returncode == 1 and "AX-0002" in result.stderr
 
 
+def test_sparql_local_other_query_change_fails(tmp_path):
+    pre, post = make_side(tmp_path / "pre"), make_side(tmp_path / "post")
+    _write(post / "sparql" / "CQ-001.rq", RQ.replace("?x", "?application"))
+    _write(post / "sparql" / "queries.json",
+           QUERIES + [{"query_id": "SQ-002", "cq_id": "CQ-002", "file": "sparql/CQ-002.rq"}])
+    _write(post / "sparql" / "CQ-002.rq", RQ)
+    result = run_diff(pre, post, diagnosis({"type": "SPARQL_QUERY", "id": "SQ-001", "file": "sparql/CQ-001.rq"}, "LOCAL"))
+    assert result.returncode == 1 and "SQ-002" in result.stderr and "CQ-002.rq" in result.stderr
+
+
+def test_rule_local_target_change_ok(tmp_path):
+    pre, post = make_side(tmp_path / "pre"), make_side(tmp_path / "post")
+    _write(post / "rules" / "rules.json", [{"rule_id": "BR-001", "statement": "申請者は申請を提出しなければならない。"}])
+    result = run_diff(pre, post, diagnosis({"type": "RULE", "id": "BR-001"}, "LOCAL"))
+    assert (result.returncode, result.stdout.strip()) == (0, "OK")
+
+
+def test_rule_local_non_target_entry_fails(tmp_path):
+    pre, post = make_side(tmp_path / "pre"), make_side(tmp_path / "post")
+    _write(post / "rules" / "rules.json", RULES + [{"rule_id": "BR-002", "statement": "x"}])
+    result = run_diff(pre, post, diagnosis({"type": "RULE", "id": "BR-001"}, "ENTITY"))
+    assert result.returncode == 1 and "BR-002" in result.stderr
+
+
+def test_glossary_local_non_target_term_fails(tmp_path):
+    pre, post = make_side(tmp_path / "pre"), make_side(tmp_path / "post")
+    terms = [{"term": "申請者", "definition": "d1"}, {"term": "承認者", "definition": "d2"}]
+    _write(pre / "terminology" / "glossary.json", terms)
+    _write(post / "terminology" / "glossary.json",
+           [{"term": "申請者", "definition": "d1"}, {"term": "承認者", "definition": "d2-変更"}])
+    result = run_diff(pre, post, diagnosis({"type": "GLOSSARY_TERM", "id": "申請者"}, "ENTITY"))
+    assert result.returncode == 1 and "承認者" in result.stderr
+
+
 def test_wrong_argc_exits_2():
     result = subprocess.run([sys.executable, "scripts/check_repair_diff.py"],
                             cwd=REPO_ROOT, capture_output=True, text=True)
