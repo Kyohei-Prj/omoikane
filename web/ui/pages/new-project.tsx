@@ -3,6 +3,8 @@ import { api } from "../api.js";
 import { ErrorNote, PageHeader } from "../components.js";
 import { errorText } from "../hooks.js";
 
+import { fileToBase64 } from "../base64.js";
+
 const ACCEPTED_EXTS = [".md", ".markdown", ".txt", ".pdf", ".docx"];
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 const THINKING_OPTIONS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
@@ -61,15 +63,6 @@ async function submitProject(state: WizardState): Promise<{ projectId: string; r
     filename: state.file.name,
     contentBase64: await fileToBase64(state.file),
     thinking: state.thinking,
-  });
-}
-
-function fileToBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
-    reader.onerror = () => reject(reader.error ?? new Error("ファイルの読み込みに失敗しました"));
-    reader.readAsDataURL(file);
   });
 }
 

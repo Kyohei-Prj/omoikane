@@ -21,7 +21,7 @@
 | U4 | Issue Center（fidelity/validation所見のIssue化、一覧・詳細・原文根拠） | Phase 3〜4 | 完了 |
 | U5 | AI修正＋ChangeSet（既存chat/apply-revisionの拡張、差分承認） | Phase 5 | 完了 |
 | U6 | 検証＋Version確定（再検証、Versionスナップショット・比較・復元） | Phase 6 | 完了 |
-| U7 | 外部TTLインポート（比較モード→Issue化） | Phase 8 | 計画中 |
+| U7 | 外部TTLインポート（比較モード→Issue化） | Phase 8 | 完了 |
 | U8 | チャットUI統合（RunワークスペースへのAIチャット） | Phase 5 | 完了 |
 | U9 | 成果物閲覧タブと旧コンソール削除 | Phase 4〜5 | 完了 |
 

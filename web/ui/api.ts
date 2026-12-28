@@ -49,6 +49,25 @@ export interface ProposalRecord {
   proposal_id: string; status: string; instruction: string; summary: string; target: string; result?: string;
 }
 
+export interface ImportRecord {
+  import_id: string;
+  project_id: string;
+  filename: string;
+  note: string;
+  created_at: string;
+}
+
+export interface ImportDiff {
+  added: string[];
+  removed: string[];
+}
+
+export interface ImportDiffResult {
+  import: ImportRecord;
+  run_id: string;
+  diff: { classes: ImportDiff; properties: ImportDiff; axiom_count: { before: number; after: number } };
+}
+
 export interface RunDetail {
   manifest: Manifest;
   events: Record<string, unknown>[];
@@ -201,6 +220,10 @@ export const api = {
   version: (versionId: string) => requestJson<VersionDetail>(`/api/versions/${encodeURIComponent(versionId)}`),
   versionFile: (versionId: string, family: string) => requestText(`/api/versions/${encodeURIComponent(versionId)}/files/${family}`),
   createVersion: (projectId: string, body: Record<string, unknown>) => postJson<Version>(`/api/projects/${encodeURIComponent(projectId)}/versions`, body),
+  listImports: (projectId: string) => requestJson<ImportRecord[]>(`/api/projects/${encodeURIComponent(projectId)}/imports`),
+  createImport: (projectId: string, body: { filename: string; contentBase64: string; note?: string }) => postJson<{ import_id: string }>(`/api/projects/${encodeURIComponent(projectId)}/imports`, body),
+  importDiff: (projectId: string, importId: string, runId: string) => requestJson<ImportDiffResult>(`/api/projects/${encodeURIComponent(projectId)}/imports/${encodeURIComponent(importId)}/diff?run_id=${encodeURIComponent(runId)}`),
+  importIssue: (projectId: string, importId: string, body: { uri: string; direction: "added" | "removed" }) => postJson<{ issue_id: string }>(`/api/projects/${encodeURIComponent(projectId)}/imports/${encodeURIComponent(importId)}/issues`, body),
 };
 
 async function requestText(url: string): Promise<string> {

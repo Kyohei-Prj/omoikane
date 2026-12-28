@@ -179,3 +179,50 @@ def test_unloadable_artifacts_json_flag_writes_failed_entry(tmp_path):
     assert result.returncode == 1
     assert len(entries) == 1 and entries[0]["validator"] == "SPARQL_SYNTAX"
     assert entries[0]["status"] == "FAILED"
+
+CURRENT_TTL = """@prefix ex:   <https://example.org/ontology/> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+
+ex:Applicant a owl:Class .
+ex:submits a owl:ObjectProperty .
+"""
+
+EXTERNAL_TTL = """@prefix ex:   <https://example.org/ontology/> .
+@prefix owl:  <http://www.w3.org/2002/07/owl#> .
+
+ex:Applicant a owl:Class .
+ex:Approves a owl:ObjectProperty .
+"""
+
+
+def _run_compare(tmp_path, current: str, external: str) -> subprocess.CompletedProcess:
+    current_path = tmp_path / "current.ttl"
+    external_path = tmp_path / "external.ttl"
+    _write(current_path, current)
+    _write(external_path, external)
+    return subprocess.run(
+        [sys.executable, str(REPO_ROOT / "scripts/rdf/compare_ontologies.py"), str(current_path), str(external_path)],
+        capture_output=True, text=True,
+    )
+
+
+def test_compare_reports_added_and_removed(tmp_path):
+    result = _run_compare(tmp_path, CURRENT_TTL, EXTERNAL_TTL)
+    assert result.returncode == 0
+    payload = json.loads(result.stdout)
+    assert payload["properties"]["added"] == ["https://example.org/ontology/Approves"]
+    assert payload["properties"]["removed"] == ["https://example.org/ontology/submits"]
+    assert payload["classes"]["added"] == []
+
+
+def test_compare_broken_external_exits_nonzero(tmp_path):
+    result = _run_compare(tmp_path, CURRENT_TTL, BROKEN_TTL)
+    assert result.returncode != 0
+
+
+def test_compare_wrong_argc_exits_2():
+    result = subprocess.run(
+        [sys.executable, str(REPO_ROOT / "scripts/rdf/compare_ontologies.py")],
+        capture_output=True, text=True,
+    )
+    assert result.returncode == 2

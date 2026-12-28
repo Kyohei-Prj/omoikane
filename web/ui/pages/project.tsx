@@ -4,6 +4,7 @@ import { CountStat, EmptyNote, ErrorNote, IssueStatusBadge, PageHeader, PassFail
 import { errorText, useFetch } from "../hooks.js";
 import { CATEGORY_LABELS, SEVERITY_LABELS, STAGE_LABELS } from "../states.js";
 import { VersionsSection } from "./versions.js";
+import { ImportSection } from "./project-imports.js";
 
 export function ProjectPage({ projectId }: { projectId: string }): ReactNode {
   const { data, error, loading } = useFetch(() => api.project(projectId), 5000);
@@ -68,6 +69,7 @@ function ProjectDetail({ summary }: { summary: ProjectSummary }): ReactNode {
       />
       <VersionConfirm project={project} onCreated={() => setVersionNonce((n) => n + 1)} />
       <VersionsSection projectId={project.project_id} refreshKey={versionNonce} />
+      <ImportSection project={project} runs={runs} />
       <h2 style={{ fontSize: 15, marginTop: 24 }}>実行</h2>
       {runs.length === 0
         ? <EmptyNote>実行がありません。</EmptyNote>

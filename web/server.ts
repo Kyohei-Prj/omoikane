@@ -1,5 +1,5 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,7 @@ import { allocateUserIssueId, ISSUE_CATEGORIES, ISSUE_SEVERITIES, ISSUE_STATUSES
 import { deriveIssuesForRun } from "./issue-derive.js";
 import { CHANGESET_FILES, changesetFilePath, createChangeSet, listChangeSetsInRun, readChangeSet, resolveProjectIdForRun, CHANGESET_ID_RE, type ChangeSet } from "../cli/changesets.js";
 import { createVersion, findVersion, listVersions, versionFilePath, type Version } from "./versions.js";
+import { allocateImportId, importsDir, importTtlPath, listImports, readImport, stagedImportPath, storeImport } from "./imports.js";
 
 type ViewGroup = "running" | "awaiting" | "needs-review" | "failed" | "completed";
 
@@ -737,6 +738,97 @@ async function handleVersionFile(ctx: Ctx): Promise<boolean> {
   return true;
 }
 
+const IMPORT_ID_RE = /^IMP-\d+$/;
+
+function runPythonSync(scriptArgs: string[]): { exitCode: number; stdout: string; stderr: string } {
+  const result = spawnSync("uv", ["run", "python", ...scriptArgs], { cwd: ROOT, encoding: "utf-8" });
+  return { exitCode: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
+}
+
+function importIdOf(ctx: Ctx): string {
+  const importId = ctx.segments[4] ?? "";
+  if (!IMPORT_ID_RE.test(importId)) throw new HttpError(404, "import not found");
+  return importId;
+}
+
+async function handleListImports(ctx: Ctx): Promise<boolean> {
+  sendJson(ctx.res, 200, listImports(PROJECTS_DIR, projectIdOf(ctx)));
+  return true;
+}
+
+async function handleCreateImport(ctx: Ctx): Promise<boolean> {
+  const project = requireProject(projectIdOf(ctx));
+  const body = await parseObjectBody(ctx.req);
+  const filename = requiredString(body, "filename");
+  if (!filename.toLowerCase().endsWith(".ttl")) throw new HttpError(400, "only .ttl files are accepted");
+  const ttlText = decodeBase64(requiredString(body, "contentBase64")).toString("utf-8");
+  const note = boundedText(body, "note", 500, false);
+  const importId = allocateImportId(PROJECTS_DIR, project.project_id);
+  const staged = stagedImportPath(PROJECTS_DIR, project.project_id, importId);
+  mkdirSync(importsDir(PROJECTS_DIR, project.project_id), { recursive: true });
+  writeFileSync(staged, ttlText);
+  const parsed = runPythonSync(["scripts/rdf/parse_turtle.py", staged]);
+  if (parsed.exitCode !== 0) {
+    unlinkSync(staged);
+    throw new HttpError(400, `TTL parse failed: ${stderrTail(parsed.stderr)}`);
+  }
+  storeImport(PROJECTS_DIR, project.project_id, importId, ttlText, filename, note);
+  unlinkSync(staged);
+  sendJson(ctx.res, 201, { import_id: importId });
+  return true;
+}
+
+async function handleImportDiff(ctx: Ctx): Promise<boolean> {
+  const project = requireProject(projectIdOf(ctx));
+  const importId = importIdOf(ctx);
+  const record = readImport(PROJECTS_DIR, project.project_id, importId);
+  if (record === null) throw new HttpError(404, "import not found");
+  const runId = new URL(ctx.req.url ?? "/", "http://localhost").searchParams.get("run_id") ?? "";
+  if (!RUN_RE.test(runId) || !project.run_ids.includes(runId)) throw new HttpError(400, "run_id must belong to the project");
+  const currentTtl = join(runDirOf(runId), "ontology", "ontology.ttl");
+  if (!existsSync(currentTtl)) throw new HttpError(404, `run ${runId} has no ontology.ttl`);
+  const result = runPythonSync(["scripts/rdf/compare_ontologies.py", currentTtl, importTtlPath(PROJECTS_DIR, project.project_id, importId)]);
+  if (result.exitCode !== 0) throw new HttpError(502, stderrTail(result.stderr));
+  sendJson(ctx.res, 200, { import: record, run_id: runId, diff: JSON.parse(result.stdout) as unknown });
+  return true;
+}
+
+async function handleImportIssue(ctx: Ctx): Promise<boolean> {
+  const project = requireProject(projectIdOf(ctx));
+  const importId = importIdOf(ctx);
+  const record = readImport(PROJECTS_DIR, project.project_id, importId);
+  if (record === null) throw new HttpError(404, "import not found");
+  const body = await parseObjectBody(ctx.req);
+  const uri = boundedText(body, "uri", 500, true);
+  const direction = body.direction === "removed" ? "removed" : "added";
+  const issue = createExternalIssue(project.project_id, record.import_id, uri, direction, record.filename);
+  writeIssue(PROJECTS_DIR, issue);
+  sendJson(ctx.res, 201, { issue_id: issue.issue_id });
+  return true;
+}
+
+function createExternalIssue(projectId: string, importId: string, uri: string, direction: string, filename: string): Issue {
+  const issueId = allocateUserIssueId(PROJECTS_DIR, projectId);
+  const now = new Date().toISOString();
+  const localName = uri.split(/[/#]/).pop() ?? uri;
+  const meaning = direction === "added" ? "外部モデルにのみ存在します（追加候補）" : "現行モデルにのみ存在します（外部モデルで欠落）";
+  return {
+    issue_id: issueId,
+    project_id: projectId,
+    category: "EXTERNAL_FINDING",
+    severity: "medium",
+    status: "OPEN",
+    title: `外部TTL: ${localName}`,
+    description: `${filename} との構造差分で発見。${meaning}\nURI: ${uri}`,
+    source: { kind: "IMPORT", ref_id: importId, run_id: null },
+    evidence: [],
+    affected: [{ kind: "EXTERNAL_IMPORT", id: importId }],
+    created_at: now,
+    updated_at: now,
+    history: [{ ts: now, status: "OPEN", by: "user" }],
+  };
+}
+
 interface ArtifactCounts {
   rules: number | null; cqs: number | null; glossary: number | null; axioms: number | null;
   validation_passed: boolean | null; fidelity_passed: boolean | null;
@@ -1015,6 +1107,10 @@ const ROUTES: Route[] = [
   { matches: (c) => routeMatches(c, "GET", ["api", "versions"]), run: handleListAllVersions },
   { matches: (c) => routeMatches(c, "GET", ["api", "versions", "", "files", ""]), run: handleVersionFile },
   { matches: (c) => routeMatches(c, "GET", ["api", "versions", ""]), run: handleGetVersion },
+  { matches: (c) => routeMatches(c, "GET", ["api", "projects", "", "imports"]), run: handleListImports },
+  { matches: (c) => routeMatches(c, "POST", ["api", "projects", "", "imports"]), run: handleCreateImport },
+  { matches: (c) => routeMatches(c, "GET", ["api", "projects", "", "imports", "", "diff"]), run: handleImportDiff },
+  { matches: (c) => routeMatches(c, "POST", ["api", "projects", "", "imports", "", "issues"]), run: handleImportIssue },
   { matches: (c) => routeMatches(c, "GET", ["api", "runs"]), run: handleListRuns },
   { matches: (c) => routeMatches(c, "POST", ["api", "runs"]), run: handleCreateRun },
   { matches: (c) => routeMatches(c, "GET", ["api", "runs", ""]), run: handleRunDetail },
