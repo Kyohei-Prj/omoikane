@@ -88,9 +88,9 @@ bun run web    # フロントエンドをビルドして起動。既定 http://l
 
 - `/` が新UI（React）です。ホームからプロジェクトを作成し（業務文書をアップロード）、プロジェクトとRunの状況、初期レビュー、完了サマリーを確認できます
 - 問題・改善事項（`#/issues`）と変更履歴（`#/changes`）も新UIです。監査・検証の所見からIssueを取り込み、AI修正案の差分レビューまで行えます
-- AIとのチャット（修正提案の生成）は現状旧コンソールのチャットタブのみです。新UIへの統合は後続単位で進めます（計画は docs/uiux-redesign-plan.md）
+- AIとのチャット（修正提案の生成）も新UIのRunワークスペースにあります。提案の承認・却下、差分レビュー、検証再実行まで一連の流れで完結します
 - プロジェクトは `workspace/projects/*/project.json`、Issueは同じく `issues/`、変更履歴は run 配下 `chat/changesets/` に保存されます（いずれもGit管理外）。manifest はパイプライン外から書き換えません
-- 旧Runコンソールは `/console` に残しています
+- 旧Runコンソール（`/console`）は削除済みです。すべて新UIで完結します
 - Web server は CLI を subprocess として起動します。同時実行できる run は1つです
 - データベースはありません。run の一覧は `workspace/runs/*/manifest.json` から導出します
 

@@ -37,9 +37,6 @@ const ARTIFACTS: Record<string, { rel: string; contentType: string }> = {
 const STATIC_FILES: Record<string, { file: string; type: string }> = {
   "/": { file: "studio.html", type: "text/html; charset=utf-8" },
   "/index.html": { file: "studio.html", type: "text/html; charset=utf-8" },
-  "/console": { file: "index.html", type: "text/html; charset=utf-8" },
-  "/app.js": { file: "app.js", type: "text/javascript; charset=utf-8" },
-  "/style.css": { file: "style.css", type: "text/css; charset=utf-8" },
 };
 const DIST_FILES: Record<string, { file: string; type: string }> = {
   "/ui/app.js": { file: "app.js", type: "text/javascript; charset=utf-8" },

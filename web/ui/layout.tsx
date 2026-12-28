@@ -36,7 +36,6 @@ function Sidebar({ route }: { route: Route }): ReactNode {
         <a href="#/changes" className={route.name === "changes" || route.name === "changeset" || route.name === "version" ? "active" : ""}>変更・バージョン</a>
       </nav>
       <div className="spacer" />
-      <a className="legacy-link" href="/console">実行コンソール（旧）</a>
     </aside>
   );
 }
