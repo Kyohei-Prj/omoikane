@@ -19,7 +19,7 @@
 | U2 | 新規プロジェクト作成ウィザード（3ステップ） | 画面02 | 完了 |
 | U3 | Runワークスペース（業務用語の進捗表示・初期レビュー・完了サマリー） | 画面03〜05 | 完了 |
 | U4 | Issue Center（fidelity/validation所見のIssue化、一覧・詳細・原文根拠） | Phase 3〜4 | 完了 |
-| U5 | AI修正＋ChangeSet（既存chat/apply-revisionの拡張、差分承認） | Phase 5 | 計画中 |
+| U5 | AI修正＋ChangeSet（既存chat/apply-revisionの拡張、差分承認） | Phase 5 | 完了 |
 | U6 | 検証＋Version確定（再検証、Versionスナップショット・比較・復元） | Phase 6 | 計画中 |
 | U7 | 外部TTLインポート（比較モード→Issue化） | Phase 8 | 計画中 |
 
@@ -161,6 +161,16 @@ fidelity の detail 本文中の `BR-NNN` 参照 → rules.json の evidence_ids
 OPEN / INVESTIGATING / NEEDS_DECISION / PROPOSED / APPLIED / VERIFIED / DEFERRED / ACCEPTED。
 U4 ではユーザーが手動で変更できる。APPLIED / VERIFIED への自動遷移は U5（ChangeSet）と U6（検証）で接続する。
 再検証で問題が再発した際の再オープンも U6 の範囲。
+
+## ChangeSet（U5）
+
+保存先: `workspace/runs/<run_id>/chat/changesets/CS-<run suffix>-<n>.json` と、同じIDのディレクトリ内の `before/` `after/` スナップショット（成果物ファミリーのコピー）。
+
+- 作成タイミングは提案の終端状態。apply-revision 成功で applied、gate 失敗で failed、却下で rejected。pending のままの提案では作らない。
+- `before/` は apply-revision が既に残す `chat/proposals/<PROP>/pre/` をそのままコピーする。failed の場合はリストア後の状態が `after/` になるため差分は空であり、「ロールバック済み」として正直に表示する。
+- 検証結果（iteration・passed）は apply-revision の stdout から記録する。
+- 差分ビューアは依存なしの LCS 行差分。対象ファイルはファミリーごとの主ファイル（rules.json・cqs.json・glossary.json・ontology.ttl・queries.json）。SPARQL の `.rq` ファイルは差分対象外。
+- 承認ゲートは既存の「適用ボタン」そのもの。適用前の prospective diff は作らない（AI パッチを dry-run する機構が現状ないため）。
 
 ## 保留・未接続項目（隠さないための記録）
 

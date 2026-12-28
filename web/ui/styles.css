@@ -256,3 +256,18 @@ details.event-log pre { font-family: var(--mono); font-size: 12px; background: v
   max-height: 84vh;
   overflow: auto;
 }
+
+.diff-view {
+  font-family: var(--mono);
+  font-size: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  overflow-x: auto;
+  margin: 8px 0 0;
+  background: var(--color-bg);
+}
+.diff-line { display: flex; white-space: pre; }
+.diff-line .diff-mark { width: 16px; flex: 0 0 16px; text-align: center; user-select: none; }
+.diff-line.add { background: var(--color-success-soft); color: var(--color-success); }
+.diff-line.del { background: var(--color-error-soft); color: var(--color-error); }
+.diff-line.same { color: var(--color-text-muted); }

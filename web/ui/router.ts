@@ -8,12 +8,15 @@ export type Route =
   | { name: "run"; runId: string }
   | { name: "issues" }
   | { name: "issue"; projectId: string; issueId: string }
+  | { name: "changes" }
+  | { name: "changeset"; changeSetId: string }
   | { name: "not-found" };
 
 export function parseHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   if (parts.length === 0) return { name: "home" };
   if (parts[0] === "issues" && parts.length === 1) return { name: "issues" };
+  if (parts[0] === "changes") return parts.length === 1 ? { name: "changes" } : parts.length === 2 ? { name: "changeset", changeSetId: safeDecode(parts[1]) } : { name: "not-found" };
   if (parts[0] === "projects") return projectsRoute(parts);
   if (parts[0] === "runs" && parts.length === 2) return { name: "run", runId: safeDecode(parts[1]) };
   return { name: "not-found" };

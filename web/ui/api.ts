@@ -63,6 +63,27 @@ export interface ReviewData {
   items: ReviewItem[];
 }
 
+export interface ChangeSet {
+  change_set_id: string;
+  project_id: string;
+  run_id: string;
+  proposal_id: string;
+  title: string;
+  description: string;
+  status: "applied" | "rejected" | "failed";
+  validation: { iteration: number | null; passed: boolean | null };
+  affected: string[];
+  issue_ids: string[];
+  created_at: string;
+}
+
+export interface ChangeSetSummary { changeSet: ChangeSet; projectName: string }
+
+export interface ChangeSetDetail extends ChangeSetSummary {
+  runDir: string;
+  families: string[];
+}
+
 export interface Issue {
   issue_id: string;
   project_id: string;
@@ -138,7 +159,17 @@ export const api = {
   createIssue: (projectId: string, body: Record<string, unknown>) => postJson<{ issue_id: string }>(`/api/projects/${encodeURIComponent(projectId)}/issues`, body),
   issue: (projectId: string, issueId: string) => requestJson<IssueDetail>(`/api/projects/${encodeURIComponent(projectId)}/issues/${encodeURIComponent(issueId)}`),
   setIssueStatus: (projectId: string, issueId: string, status: string) => postJson<{ status: string }>(`/api/projects/${encodeURIComponent(projectId)}/issues/${encodeURIComponent(issueId)}/status`, { status }),
+  listChangeSets: () => requestJson<ChangeSetSummary[]>("/api/changesets"),
+  changeSet: (id: string) => requestJson<ChangeSetDetail>(`/api/changesets/${encodeURIComponent(id)}`),
+  changeSetFile: (id: string, family: string, side: "before" | "after") => requestText(`/api/changesets/${encodeURIComponent(id)}/files/${family}/${side}`),
+  linkChangeSetIssues: (id: string, issueIds: string[]) => postJson<ChangeSet>(`/api/changesets/${encodeURIComponent(id)}/issues`, { issue_ids: issueIds }),
 };
+
+async function requestText(url: string): Promise<string> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`リクエストが失敗しました (${response.status})`);
+  return response.text();
+}
 
 export function artifactUrl(runId: string, key: string): string {
   return `/api/runs/${encodeURIComponent(runId)}/artifact/${key}`;
