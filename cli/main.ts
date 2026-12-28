@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSyn
 import { basename, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appendEvent, loadManifest, mustRunPython, recordArtifacts, reportAll, runValidationIteration, transition } from "./gates.js";
+import { applyRevisionCommand, chatCommand } from "./chat.js";
 import { createLlamaRuntime, makeRunAgent, preflightModel, type AgentHandle } from "./session.js";
 import { bulkApproveUnspecified, runReviewGate } from "./review.js";
 import { EscalationError, firstFailureId, hasInfraFailure, isEscalatingFailure, lastNumberedDir, numberedDirCount, parseFailuresFile, repairRound, runDiagnosis, writeNeedsReview, type ParsedFailure } from "./repair.js";
@@ -14,6 +15,8 @@ const USAGE = `Usage:
   bun run cli/main.ts approve <run_id> --unspecified
   bun run cli/main.ts status <run_id> [--json]
   bun run cli/main.ts report <run_id>
+  bun run cli/main.ts chat <run_id> [--runs-dir workspace/runs] [--base-url URL] [--model ID] [--context-window N] [--thinking LEVEL] [--timeout-ms N]  (message on stdin)
+  bun run cli/main.ts apply-revision <run_id> <proposal_id> [--runs-dir workspace/runs]
 Exit codes: 0 ok, 1 runtime, 2 usage/preflight, 3 paused at approval, 4 NEEDS_REVIEW, 5 FAILED`;
 
 class UsageError extends Error {}
@@ -26,7 +29,10 @@ const ALLOWED: Record<string, Set<string>> = {
   approve: new Set(["runs-dir", "unspecified", "help"]),
   status: new Set(["runs-dir", "json", "help"]),
   report: new Set(["runs-dir", "model", "base-url", "help"]),
+  chat: new Set(["runs-dir", "base-url", "model", "context-window", "thinking", "timeout-ms", "help"]),
+  "apply-revision": new Set(["runs-dir", "help"]),
 };
+const POSITIONAL_COUNTS: Record<string, number> = { run: 1, resume: 1, approve: 1, status: 1, report: 1, chat: 1, "apply-revision": 2 };
 
 interface ParsedArgs {
   command: string;
@@ -62,7 +68,7 @@ function checkAllowed(parsed: ParsedArgs): void {
   for (const name of [...parsed.values.keys(), ...parsed.bools]) {
     if (!allowed.has(name)) throw new UsageError(`flag --${name} is not allowed for ${parsed.command}`);
   }
-  if (parsed.positionals.length !== 1) throw new UsageError(`${parsed.command} requires exactly one argument`);
+  if (parsed.positionals.length !== POSITIONAL_COUNTS[parsed.command]) throw new UsageError(`${parsed.command} requires exactly ${POSITIONAL_COUNTS[parsed.command]} argument(s)`);
 }
 
 function positiveInt(raw: string | undefined, label: string): number | undefined {
@@ -446,6 +452,53 @@ async function reportCommand(parsed: ParsedArgs, repoRoot: string): Promise<numb
   return (await reportAll(ctx)) ? 0 : 1;
 }
 
+function manifestOf(runDir: string): Manifest {
+  const path = join(runDir, "manifest.json");
+  if (!existsSync(path)) throw new Error(`run not found: ${path}`);
+  return parseManifest(JSON.parse(readFileSync(path, "utf-8")) as unknown);
+}
+
+function assertChatAllowed(manifest: Manifest): void {
+  if (manifest.status !== "COMPLETED" && manifest.status !== "NEEDS_REVIEW") {
+    throw new Error(`chat requires a COMPLETED or NEEDS_REVIEW run (current: ${manifest.status})`);
+  }
+}
+
+function readStdin(): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let text = "";
+    process.stdin.setEncoding("utf-8");
+    process.stdin.on("data", (chunk) => { text += chunk; });
+    process.stdin.on("end", () => resolve(text));
+    process.stdin.on("error", reject);
+  });
+}
+
+async function chatCliCommand(parsed: ParsedArgs, repoRoot: string): Promise<number> {
+  const opts = optsOf(parsed, repoRoot);
+  const runId = positionalRunId(parsed);
+  const runDir = join(opts.runsDir, runId);
+  assertChatAllowed(manifestOf(runDir));
+  const message = (await readStdin()).trim();
+  if (message === "") throw new UsageError("chat requires a message on stdin");
+  const contextWindow = await preflightOrUsage(opts);
+  const ctx = makeCtx(repoRoot, runDir, runId, opts);
+  const handle = await withRuntime(ctx, contextWindow, repoRoot);
+  try {
+    return await chatCommand(ctx, message);
+  } finally {
+    await handle.runtime.dispose();
+  }
+}
+
+async function applyRevisionCliCommand(parsed: ParsedArgs, repoRoot: string): Promise<number> {
+  const opts = optsOf(parsed, repoRoot);
+  const runId = positionalRunId(parsed);
+  const runDir = join(opts.runsDir, runId);
+  assertChatAllowed(manifestOf(runDir));
+  return applyRevisionCommand(makeCtx(repoRoot, runDir, runId, opts), parsed.positionals[1]);
+}
+
 async function main(argv: string[]): Promise<number> {
   if (argv.length === 0 || argv[0] === "--help" || argv[0] === "-h") {
     console.log(USAGE);
@@ -464,6 +517,8 @@ async function main(argv: string[]): Promise<number> {
     case "approve": return approveCommand(parsed, repoRoot);
     case "status": return statusCommand(parsed, repoRoot);
     case "report": return reportCommand(parsed, repoRoot);
+    case "chat": return chatCliCommand(parsed, repoRoot);
+    case "apply-revision": return applyRevisionCliCommand(parsed, repoRoot);
     default: throw new UsageError(`unknown command: ${parsed.command}`);
   }
 }

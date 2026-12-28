@@ -154,7 +154,7 @@ function excludedOf(ctx: PipelineCtx, reply: Record<string, unknown>): unknown[]
   return Array.isArray(parsed) ? parsed : [];
 }
 
-async function persistSparql(ctx: PipelineCtx, reply: Record<string, unknown>): Promise<void> {
+export async function persistSparql(ctx: PipelineCtx, reply: Record<string, unknown>): Promise<void> {
   const queries = arrayReply(reply, "queries").map((q) => asRecord(q, "reply.queries[]"));
   const counts = new Map<string, number>();
   const entries = queries.map((query) => writeQueryFile(ctx, query, counts));
