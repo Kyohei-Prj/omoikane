@@ -5,6 +5,7 @@ workspace/runs/
 workspace/uploads/
 workspace/projects/
 workspace/documents/
+workspace/settings.json
 .venv/
 __pycache__/
 .pytest_cache/
