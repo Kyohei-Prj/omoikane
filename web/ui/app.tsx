@@ -9,6 +9,7 @@ import { RunPage } from "./pages/run.js";
 import { IssuesPage } from "./pages/issues.js";
 import { IssueDetailPage } from "./pages/issue-detail.js";
 import { ChangeSetsPage, ChangeSetPage } from "./pages/changesets.js";
+import { VersionPage } from "./pages/versions.js";
 import { NotFoundPage } from "./pages/not-found.js";
 import type { ReactNode } from "react";
 import "./styles.css";
@@ -30,6 +31,7 @@ function viewFor(route: Route): { page: ReactNode; crumbs: Crumb[] } {
     case "issue": return { page: <IssueDetailPage projectId={route.projectId} issueId={route.issueId} />, crumbs: homeProjectCrumbs().concat([{ label: "問題・改善事項", href: "#/issues" }, { label: route.issueId }]) };
     case "changes": return { page: <ChangeSetsPage />, crumbs: [{ label: "ホーム", href: "#/" }, { label: "変更" }] };
     case "changeset": return { page: <ChangeSetPage changeSetId={route.changeSetId} />, crumbs: [{ label: "ホーム", href: "#/" }, { label: "変更", href: "#/changes" }, { label: route.changeSetId }] };
+    case "version": return { page: <VersionPage versionId={route.versionId} />, crumbs: [{ label: "ホーム", href: "#/" }, { label: "変更・バージョン", href: "#/changes" }, { label: route.versionId }] };
     default: return { page: <NotFoundPage />, crumbs: [{ label: "ホーム", href: "#/" }] };
   }
 }

@@ -9,6 +9,7 @@ import { allocateProjectId, dateStamp, listProjects, PROJECT_ID_RE, readProject,
 import { allocateUserIssueId, ISSUE_CATEGORIES, ISSUE_SEVERITIES, ISSUE_STATUSES, listIssues, readIssue, writeIssue, type Issue, type IssueEvidence } from "./issues.js";
 import { deriveIssuesForRun } from "./issue-derive.js";
 import { CHANGESET_FILES, changesetFilePath, createChangeSet, listChangeSetsInRun, readChangeSet, type ChangeSet } from "./changesets.js";
+import { createVersion, findVersion, listVersions, versionFilePath, type Version } from "./versions.js";
 
 type ViewGroup = "running" | "awaiting" | "needs-review" | "failed" | "completed";
 
@@ -60,6 +61,7 @@ const MAX_DESCRIPTION_LENGTH = 2000;
 const ISSUE_ID_RE = /^ISSUE-[A-Za-z0-9-]+$/;
 const CHAT_STATES: ReadonlySet<PipelineState> = new Set(["COMPLETED", "NEEDS_REVIEW"]);
 const CHANGESET_ID_RE = /^CS-[A-Za-z0-9-]+$/;
+const VERSION_ID_RE = /^V-[A-Za-z0-9-]+$/;
 const PORT = portOf(process.env.PORT);
 
 interface RunSummary {
@@ -668,6 +670,82 @@ function writeChangeSetFile(runDir: string, changeSet: ChangeSet): void {
   writeFileSync(join(runDir, "chat", "changesets", `${changeSet.change_set_id}.json`), `${JSON.stringify(changeSet, null, 2)}\n`);
 }
 
+function versionIdOf(ctx: Ctx): string {
+  const versionId = ctx.segments[2] ?? "";
+  if (!VERSION_ID_RE.test(versionId)) throw new HttpError(404, "version not found");
+  return versionId;
+}
+
+function readValidationOf(runId: string): { iteration: number | null; passed: boolean | null } {
+  const data = readRunJsonFile(runId, "validation/final/validation.json");
+  const iteration = data !== null && typeof data === "object" ? (data as { iteration?: unknown }).iteration : null;
+  return { iteration: iterationOrNull(iteration), passed: passedOf(data) };
+}
+
+async function handleListProjectVersions(ctx: Ctx): Promise<boolean> {
+  sendJson(ctx.res, 200, listVersions(PROJECTS_DIR, projectIdOf(ctx)));
+  return true;
+}
+
+async function handleListAllVersions(ctx: Ctx): Promise<boolean> {
+  const all = listProjects(PROJECTS_DIR).flatMap((project) => listVersions(PROJECTS_DIR, project.project_id).map((version) => ({ version, projectName: project.name })));
+  sendJson(ctx.res, 200, all);
+  return true;
+}
+
+async function handleCreateVersion(ctx: Ctx): Promise<boolean> {
+  const project = requireProject(projectIdOf(ctx));
+  const body = await parseObjectBody(ctx.req);
+  const note = boundedText(body, "note", 500, false);
+  const source = body.from_version_id === undefined ? null : requireSourceVersion(project, String(body.from_version_id));
+  const runId = source === null ? requiredRunInProject(project, body) : source.version.run_id;
+  const validation = source === null ? requireValidationPassed(runId) : source.version.validation;
+  const version = createVersion(PROJECTS_DIR, runDirOf(runId), {
+    projectId: project.project_id,
+    runId,
+    createdFrom: source === null ? "run" : "version",
+    sourceVersionId: source?.version.version_id ?? null,
+    note,
+    validation,
+  });
+  sendJson(ctx.res, 201, version);
+  return true;
+}
+
+function requireSourceVersion(project: Project, versionId: string): { projectId: string; version: Version } {
+  const found = findVersion(PROJECTS_DIR, versionId);
+  if (found === null || found.projectId !== project.project_id) throw new HttpError(404, "source version not found");
+  return found;
+}
+
+function requiredRunInProject(project: Project, body: Record<string, unknown>): string {
+  const runId = requiredString(body, "run_id");
+  if (!project.run_ids.includes(runId)) throw new HttpError(400, "run does not belong to project");
+  return runId;
+}
+
+function requireValidationPassed(runId: string): { iteration: number | null; passed: boolean | null } {
+  const validation = readValidationOf(runId);
+  if (validation.passed !== true) throw new HttpError(409, `validation is not passed for ${runId}`);
+  return validation;
+}
+
+async function handleGetVersion(ctx: Ctx): Promise<boolean> {
+  const found = findVersion(PROJECTS_DIR, versionIdOf(ctx));
+  if (found === null) throw new HttpError(404, "version not found");
+  sendJson(ctx.res, 200, { ...found, projectName: requireProject(found.projectId).name });
+  return true;
+}
+
+async function handleVersionFile(ctx: Ctx): Promise<boolean> {
+  const found = findVersion(PROJECTS_DIR, versionIdOf(ctx));
+  if (found === null) throw new HttpError(404, "version not found");
+  const path = versionFilePath(PROJECTS_DIR, found.projectId, found.version.version_id, ctx.segments[4] ?? "");
+  if (path === null) throw new HttpError(404, "file not found");
+  serveFile(ctx.res, path, "text/plain; charset=utf-8");
+  return true;
+}
+
 interface ArtifactCounts {
   rules: number | null; cqs: number | null; glossary: number | null; axioms: number | null;
   validation_passed: boolean | null; fidelity_passed: boolean | null;
@@ -941,6 +1019,11 @@ const ROUTES: Route[] = [
   { matches: (c) => routeMatches(c, "GET", ["api", "changesets", "", "files", "", ""]), run: handleChangeSetFile },
   { matches: (c) => routeMatches(c, "GET", ["api", "changesets", ""]), run: handleGetChangeSet },
   { matches: (c) => routeMatches(c, "POST", ["api", "changesets", "", "issues"]), run: handleLinkChangeSetIssues },
+  { matches: (c) => routeMatches(c, "GET", ["api", "projects", "", "versions"]), run: handleListProjectVersions },
+  { matches: (c) => routeMatches(c, "POST", ["api", "projects", "", "versions"]), run: handleCreateVersion },
+  { matches: (c) => routeMatches(c, "GET", ["api", "versions"]), run: handleListAllVersions },
+  { matches: (c) => routeMatches(c, "GET", ["api", "versions", "", "files", ""]), run: handleVersionFile },
+  { matches: (c) => routeMatches(c, "GET", ["api", "versions", ""]), run: handleGetVersion },
   { matches: (c) => routeMatches(c, "GET", ["api", "runs"]), run: handleListRuns },
   { matches: (c) => routeMatches(c, "POST", ["api", "runs"]), run: handleCreateRun },
   { matches: (c) => routeMatches(c, "GET", ["api", "runs", ""]), run: handleRunDetail },

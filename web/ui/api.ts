@@ -84,6 +84,21 @@ export interface ChangeSetDetail extends ChangeSetSummary {
   families: string[];
 }
 
+export interface Version {
+  version_id: string;
+  project_id: string;
+  run_id: string;
+  created_at: string;
+  created_from: "run" | "version";
+  source_version_id: string | null;
+  note: string;
+  validation: { iteration: number | null; passed: boolean | null };
+}
+
+export interface VersionSummary { version: Version; projectName: string }
+
+export interface VersionDetail extends VersionSummary {}
+
 export interface Issue {
   issue_id: string;
   project_id: string;
@@ -163,6 +178,11 @@ export const api = {
   changeSet: (id: string) => requestJson<ChangeSetDetail>(`/api/changesets/${encodeURIComponent(id)}`),
   changeSetFile: (id: string, family: string, side: "before" | "after") => requestText(`/api/changesets/${encodeURIComponent(id)}/files/${family}/${side}`),
   linkChangeSetIssues: (id: string, issueIds: string[]) => postJson<ChangeSet>(`/api/changesets/${encodeURIComponent(id)}/issues`, { issue_ids: issueIds }),
+  listAllVersions: () => requestJson<VersionSummary[]>("/api/versions"),
+  projectVersions: (projectId: string) => requestJson<Version[]>(`/api/projects/${encodeURIComponent(projectId)}/versions`),
+  version: (versionId: string) => requestJson<VersionDetail>(`/api/versions/${encodeURIComponent(versionId)}`),
+  versionFile: (versionId: string, family: string) => requestText(`/api/versions/${encodeURIComponent(versionId)}/files/${family}`),
+  createVersion: (projectId: string, body: Record<string, unknown>) => postJson<Version>(`/api/projects/${encodeURIComponent(projectId)}/versions`, body),
 };
 
 async function requestText(url: string): Promise<string> {

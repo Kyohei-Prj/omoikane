@@ -3,6 +3,7 @@ import { api, type ChangeSet, type ChangeSetDetail } from "../api.js";
 import { ErrorNote, formatDateTime } from "../components.js";
 import { useFetch } from "../hooks.js";
 import { DiffView, diffLines } from "../diff.js";
+import { ValidationMark } from "./versions.js";
 
 const STATUS_LABELS: Record<string, string> = { applied: "適用済み", failed: "失敗（復元済み）", rejected: "却下済み" };
 const AFFECTED_LABELS: Record<string, string> = { rules: "業務ルール", cqs: "業務上の質問", glossary: "用語", ontology: "オントロジー", queries: "質問への回答方法" };
@@ -13,14 +14,15 @@ export interface ChangeSetWithFiles extends ChangeSetDetail {
 
 export function ChangeSetsPage(): ReactNode {
   const { data, error, loading } = useFetch(() => api.listChangeSets(), 10000);
+  const versions = useFetch(() => api.listAllVersions(), 10000);
   if (loading && data === null) return <p className="hint">読み込み中…</p>;
   if (error !== null && data === null) return <ErrorNote message={error} />;
   return (
     <>
       <header className="page-head">
         <div>
-          <h1>変更</h1>
-          <p className="subtitle">AI修正案の適用・却下の記録と差分</p>
+          <h1>変更・バージョン</h1>
+          <p className="subtitle">AI修正案の記録と、確定済みVersionの比較・復元</p>
         </div>
       </header>
       {(data ?? []).length === 0
@@ -37,6 +39,26 @@ export function ChangeSetsPage(): ReactNode {
                   <td><ValidationMark validation={changeSet.validation} /></td>
                   <td>{projectName}</td>
                   <td>{formatDateTime(changeSet.created_at)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      <h2 style={{ fontSize: 15, marginTop: 24 }}>Version</h2>
+      {versions.error !== null && <ErrorNote message={versions.error} />}
+      {(versions.data ?? []).length === 0
+        ? <p className="hint">確定済みバージョンはありません。プロジェクト画面から検証passedのRunを確定できます。</p>
+        : (
+          <table className="data">
+            <thead><tr><th>Version</th><th>プロジェクト</th><th>由来</th><th>検証</th><th>作成</th></tr></thead>
+            <tbody>
+              {(versions.data ?? []).map(({ version, projectName }) => (
+                <tr key={`${version.project_id}/${version.version_id}`}>
+                  <td><a href={`#/versions/${encodeURIComponent(version.version_id)}`}>{version.version_id}</a></td>
+                  <td><a href={`#/projects/${encodeURIComponent(version.project_id)}`}>{projectName}</a></td>
+                  <td>{version.created_from === "version" ? `${version.source_version_id} から復元` : `Run ${version.run_id}`}</td>
+                  <td><ValidationMark validation={version.validation} /></td>
+                  <td>{formatDateTime(version.created_at)}</td>
                 </tr>
               ))}
             </tbody>
@@ -83,7 +105,7 @@ function ChangeSetBody({ detail, onIssuesChanged }: { detail: ChangeSetWithFiles
       </header>
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="meta-list">
-          <span>プロジェクト: <a href={`#/projects/${encodeURIComponent(changeSet.project_id)}`}>{projectName}</a></span>
+          <span>プロジェクト: {changeSet.project_id === "" ? "（プロジェクト未所属のRun）" : <a href={`#/projects/${encodeURIComponent(changeSet.project_id)}`}>{projectName}</a>}</span>
           <span>Run: <a href={`#/runs/${encodeURIComponent(changeSet.run_id)}`}>{changeSet.run_id}</a></span>
           <span>提案: {changeSet.proposal_id}</span>
           <span>影響: {changeSet.affected.map((target) => AFFECTED_LABELS[target] ?? target).join(", ") || "—"}</span>
@@ -169,10 +191,4 @@ export function ChangeSetStatusBadge({ status }: { status: string }): ReactNode 
   const cls = status === "applied" ? "done" : status === "failed" ? "failed" : "closed";
   const icon = status === "applied" ? "✓" : status === "failed" ? "✕" : "−";
   return <span className={`badge status-${cls}`}>{icon} {STATUS_LABELS[status] ?? status}</span>;
-}
-
-function ValidationMark({ validation }: { validation: { iteration: number | null; passed: boolean | null } }): ReactNode {
-  if (validation.passed === null) return <span className="pass-fail unknown">未実行</span>;
-  const iteration = validation.iteration === null ? "" : ` (iteration ${validation.iteration})`;
-  return <span className={`pass-fail ${validation.passed ? "pass" : "fail"}`}>{validation.passed ? `✓ 合格${iteration}` : `✕ 不合格${iteration}`}</span>;
 }

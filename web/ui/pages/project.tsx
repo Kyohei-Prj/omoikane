@@ -3,6 +3,7 @@ import { api, type Issue, type ProjectSummary } from "../api.js";
 import { CountStat, EmptyNote, ErrorNote, IssueStatusBadge, PageHeader, PassFail, StatusBadge, formatDateTime } from "../components.js";
 import { errorText, useFetch } from "../hooks.js";
 import { CATEGORY_LABELS, SEVERITY_LABELS, STAGE_LABELS } from "../states.js";
+import { VersionsSection } from "./versions.js";
 
 export function ProjectPage({ projectId }: { projectId: string }): ReactNode {
   const { data, error, loading } = useFetch(() => api.project(projectId), 5000);
@@ -18,6 +19,7 @@ function ProjectDetail({ summary }: { summary: ProjectSummary }): ReactNode {
   const [deriveResult, setDeriveResult] = useState<string | null>(null);
   const [deriveBusy, setDeriveBusy] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [versionNonce, setVersionNonce] = useState(0);
   const derive = async () => {
     setDeriveBusy(true);
     try {
@@ -64,6 +66,8 @@ function ProjectDetail({ summary }: { summary: ProjectSummary }): ReactNode {
         projectId={project.project_id}
         onCloseCreate={() => setCreating(false)}
       />
+      <VersionConfirm project={project} onCreated={() => setVersionNonce((n) => n + 1)} />
+      <VersionsSection projectId={project.project_id} refreshKey={versionNonce} />
       <h2 style={{ fontSize: 15, marginTop: 24 }}>実行</h2>
       {runs.length === 0
         ? <EmptyNote>実行がありません。</EmptyNote>
@@ -126,6 +130,34 @@ function IssueSection({ issues, deriveBusy, deriveResult, creating, onDerive, on
         )}
       {creating && <CreateIssueDialog projectId={projectId} onClose={onCloseCreate} />}
     </>
+  );
+}
+
+function VersionConfirm({ project, onCreated }: { project: ProjectSummary["project"]; onCreated: () => void }): ReactNode {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const latest = project.run_ids.at(-1);
+  const confirm = async () => {
+    if (latest === undefined) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await api.createVersion(project.project_id, { run_id: latest, note: `Run ${latest} から確定` });
+      setMessage(`${created.version_id} を確定しました`);
+      onCreated();
+    } catch (confirmError) {
+      setError(errorText(confirmError));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="actions-row" style={{ marginTop: 24 }}>
+      <button type="button" disabled={busy || latest === undefined} onClick={() => void confirm()}>{busy ? "確定中…" : `最新のRunをVersionとして確定（${latest ?? "Runなし"}）`}</button>
+      {message !== null && <span className="hint">{message}</span>}
+      {error !== null && <ErrorNote message={error} />}
+    </div>
   );
 }
 

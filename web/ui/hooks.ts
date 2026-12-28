@@ -10,7 +10,7 @@ export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function useFetch<T>(load: () => Promise<T>, pollMs?: number): FetchState<T> & { reload: () => void } {
+export function useFetch<T>(load: () => Promise<T>, pollMs?: number, key?: string): FetchState<T> & { reload: () => void } {
   const [state, setState] = useState<FetchState<T>>({ data: null, error: null, loading: true });
   const loadRef = useRef(load);
   loadRef.current = load;
@@ -36,6 +36,6 @@ export function useFetch<T>(load: () => Promise<T>, pollMs?: number): FetchState
       alive = false;
       if (timer !== undefined) clearInterval(timer);
     };
-  }, [pollMs]);
+  }, [pollMs, key]);
   return { ...state, reload: () => reloadRef.current() };
 }
