@@ -163,8 +163,8 @@ function VersionConfirm({ project, onCreated }: { project: ProjectSummary["proje
   );
 }
 
-function CreateIssueDialog({ projectId, onClose }: { projectId: string; onClose: () => void }): ReactNode {
-  const [form, setForm] = useState({ title: "", description: "", category: "AMBIGUOUS_KNOWLEDGE", severity: "medium", citation: "" });
+export function CreateIssueDialog({ projectId, onClose, initialCitation = "" }: { projectId: string; onClose: () => void; initialCitation?: string }): ReactNode {
+  const [form, setForm] = useState({ title: "", description: "", category: "AMBIGUOUS_KNOWLEDGE", severity: "medium", citation: initialCitation });
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = (key: keyof typeof form) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setForm({ ...form, [key]: event.target.value });

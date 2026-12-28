@@ -23,7 +23,7 @@ export function RunPage({ runId }: { runId: string }): ReactNode {
       <StageProgress manifest={manifest} />
       {TERMINAL_STATES.has(manifest.status) && counts !== null && <CompletionSummary counts={counts} />}
       {counts === null && TERMINAL_STATES.has(manifest.status) && <p className="hint">生成成果物はまだありません。</p>}
-      <RunArtifacts runId={manifest.run_id} />
+      <RunArtifacts runId={manifest.run_id} projectId={data.project_id} />
       <RunChatPanel runId={manifest.run_id} status={manifest.status} />
       <ArtifactLinks manifest={manifest} />
       <EventLog events={events} />

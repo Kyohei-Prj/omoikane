@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { artifactUrl } from "../api.js";
 import { ErrorNote } from "../components.js";
 import { useFetch } from "../hooks.js";
+import { CreateIssueDialog } from "./project.js";
 
 const TABS = [
   { key: "rules", label: "業務ルール" },
@@ -16,7 +17,7 @@ const TABS = [
 
 type TabKey = (typeof TABS)[number]["key"];
 
-export function RunArtifacts({ runId }: { runId: string }): ReactNode {
+export function RunArtifacts({ runId, projectId }: { runId: string; projectId: string }): ReactNode {
   const [tab, setTab] = useState<TabKey>("rules");
   const payload = useFetch(() => loadTab(runId, tab), undefined, `${runId}:${tab}`);
   return (
@@ -29,7 +30,7 @@ export function RunArtifacts({ runId }: { runId: string }): ReactNode {
       {payload.error !== null && <ErrorNote message={payload.error} />}
       {payload.data === undefined && payload.error === null && <p className="hint">読み込み中…</p>}
       {payload.data !== undefined && payload.data === null && <p className="hint">この成果物はまだ生成されていません。</p>}
-      {payload.data !== undefined && payload.data !== null && <TabBody tab={tab} runId={runId} data={payload.data} />}
+      {payload.data !== undefined && payload.data !== null && <TabBody tab={tab} runId={runId} projectId={projectId} data={payload.data} />}
     </section>
   );
 }
@@ -46,7 +47,7 @@ function artifactKeyOf(tab: TabKey): string {
   return tab === "ontology" ? "assertions" : tab;
 }
 
-function TabBody({ tab, runId, data }: { tab: TabKey; runId: string; data: unknown }): ReactNode {
+function TabBody({ tab, runId, projectId, data }: { tab: TabKey; runId: string; projectId: string; data: unknown }): ReactNode {
   switch (tab) {
     case "rules": return <RulesTable rows={rowsOf(data)} />;
     case "cqs": return <CqTable rows={rowsOf(data)} />;
@@ -55,8 +56,32 @@ function TabBody({ tab, runId, data }: { tab: TabKey; runId: string; data: unkno
     case "queries": return <QueryTable rows={rowsOf(data)} runId={runId} />;
     case "validation": return <ValidationTable value={data} />;
     case "fidelity": return <FidelityTable value={data} />;
-    default: return <pre className="diff-view">{String(data)}</pre>;
+    default: return <SelectionSource projectId={projectId} text={String(data)} />;
   }
+}
+
+function SelectionSource({ projectId, text }: { projectId: string; text: string }): ReactNode {
+  const [selection, setSelection] = useState("");
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const capture = () => {
+    const selected = window.getSelection()?.toString().trim() ?? "";
+    setSelection(selected);
+  };
+  return (
+    <div onMouseUp={capture}>
+      {selection !== "" && projectId !== "" && (
+        <div className="actions-row">
+          <button type="button" onClick={() => setDialogOpen(true)}>選択範囲からIssueを作成</button>
+          <span className="hint">{selection.slice(0, 40)}…</span>
+        </div>
+      )}
+      {selection !== "" && projectId === "" && <p className="hint">プロジェクト未所属のRunではIssueを作成できません。</p>}
+      <pre className="diff-view">{text}</pre>
+      {dialogOpen && projectId !== "" && (
+        <CreateIssueDialog projectId={projectId} initialCitation={selection} onClose={() => setDialogOpen(false)} />
+      )}
+    </div>
+  );
 }
 
 function rowsOf(data: unknown): Record<string, unknown>[] {

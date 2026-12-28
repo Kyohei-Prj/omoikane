@@ -73,6 +73,7 @@ export interface RunDetail {
   events: Record<string, unknown>[];
   active: boolean;
   counts: ArtifactCounts | null;
+  project_id: string;
 }
 
 export interface JudgmentQuestion {
