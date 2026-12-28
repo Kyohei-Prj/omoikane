@@ -7,7 +7,7 @@ import { createLlamaRuntime, makeRunAgent, preflightModel, type AgentHandle } fr
 import { bulkApproveUnspecified, runReviewGate } from "./review.js";
 import { EscalationError, firstFailureId, hasInfraFailure, isEscalatingFailure, lastNumberedDir, numberedDirCount, parseFailuresFile, repairRound, runDiagnosis, writeNeedsReview, type ParsedFailure } from "./repair.js";
 import { stageDefFor, runLlmStage } from "./stages.js";
-import { parseManifest, parsePipelineState, parseRunId, THINKING_LEVELS, type CliOpts, type Manifest, type PipelineCtx, type RunId, type ThinkingLevel } from "./types.js";
+import { CLI_DEFAULTS, parseManifest, parsePipelineState, parseRunId, THINKING_LEVELS, type CliOpts, type Manifest, type PipelineCtx, type RunId, type ThinkingLevel } from "./types.js";
 
 const USAGE = `Usage:
   bun run cli/main.ts run <document> [--run-id ID] [--runs-dir workspace/runs] [--base-url URL] [--model ID] [--context-window N] [--thinking LEVEL] [--timeout-ms N] [--proxy-approve] [--stop-after STATE]
@@ -97,11 +97,11 @@ function optsOf(parsed: ParsedArgs, repoRoot: string): CliOpts {
   const runsDir = parsed.values.get("runs-dir") ?? "workspace/runs";
   return {
     runsDir: resolve(repoRoot, runsDir),
-    baseUrl: parsed.values.get("base-url") ?? "http://localhost:9931/v1",
-    model: parsed.values.get("model") ?? "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL",
+    baseUrl: parsed.values.get("base-url") ?? CLI_DEFAULTS.baseUrl,
+    model: parsed.values.get("model") ?? CLI_DEFAULTS.model,
     contextWindow: positiveInt(parsed.values.get("context-window"), "--context-window"),
     thinking: thinkingOf(parsed.values.get("thinking")),
-    timeoutMs: positiveInt(parsed.values.get("timeout-ms"), "--timeout-ms") ?? 1800000,
+    timeoutMs: positiveInt(parsed.values.get("timeout-ms"), "--timeout-ms") ?? CLI_DEFAULTS.timeoutMs,
     proxyApprove: parsed.bools.has("proxy-approve"),
     stopAfter: stopAfterOf(parsed.values.get("stop-after")),
     json: parsed.bools.has("json"),

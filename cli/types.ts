@@ -61,6 +61,12 @@ export interface CliOpts {
   json: boolean;
 }
 
+export const CLI_DEFAULTS = {
+  baseUrl: "http://localhost:9931/v1",
+  model: "unsloth/Qwen4-35B-A3B-GGUF:UD-Q4_K_XL",
+  timeoutMs: 1800000,
+} as const;
+
 export interface AgentRequest {
   agent: string;
   stage: string;

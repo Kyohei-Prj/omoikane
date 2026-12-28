@@ -3,6 +3,11 @@ import { api, type ImportDiffResult, type ImportRecord, type ProjectSummary, typ
 import { ErrorNote, formatDateTime } from "../components.js";
 import { errorText, useFetch } from "../hooks.js";
 import { fileToBase64 } from "../base64.js";
+import { SEVERITY_LABELS } from "../states.js";
+
+const KIND_LABELS: Record<string, string> = {
+  granularity: "粒度の差", constraint: "制約・公理の差", domain_shift: "ドメインの乖離", rename: "リネームの疑い", other: "その他",
+};
 
 export function ImportSection({ project, runs }: { project: ProjectSummary["project"]; runs: RunSummary[] }): ReactNode {
   const imports = useFetch(() => api.listImports(project.project_id), 10000);
@@ -86,7 +91,57 @@ function ImportDiffPanel({ projectId, importId, runs }: { projectId: string; imp
       </div>
       {diff.error !== null && <ErrorNote message={diff.error} />}
       {diff.loading && <p className="hint">比較中…</p>}
-      {diff.data !== null && <DiffTables result={diff.data} projectId={projectId} importId={importId} onIssued={() => diff.reload()} />}
+      {diff.data !== null && (
+        <>
+          <DiffTables result={diff.data} projectId={projectId} importId={importId} onIssued={() => diff.reload()} />
+          <AnalysisPanel projectId={projectId} importId={importId} runId={runId} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function AnalysisPanel({ projectId, importId, runId }: { projectId: string; importId: string; runId: string }): ReactNode {
+  const saved = useFetch(() => api.importAnalysis(projectId, importId), undefined, `${projectId}:${importId}`);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const run = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.runImportAnalysis(projectId, importId, runId);
+      saved.reload();
+    } catch (runError) {
+      setError(errorText(runError));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const analysis = saved.data?.analysis ?? null;
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div className="actions-row">
+        <strong style={{ fontSize: 13 }}>意味的差分の分析（AI）</strong>
+        <button type="button" disabled={busy || runId === ""} onClick={() => void run()}>{busy ? "分析中…（数分かかります）" : analysis === null ? "分析を実行" : "再実行"}</button>
+        {analysis !== null && <span className="hint">{formatDateTime(analysis.created_at)} / {analysis.model} / 比較Run: {analysis.run_id}</span>}
+      </div>
+      {error !== null && <ErrorNote message={error} />}
+      {analysis === null && !busy && <p className="hint">分析結果はありません。「分析を実行」で構造差分と両方のTTLをAIに渡し、結果を保存します。</p>}
+      {analysis !== null && analysis.findings.length === 0 && <p className="hint">意味的変化は検出されませんでした（構造的な差分のみ）。</p>}
+      {analysis !== null && analysis.findings.length > 0 && (
+        <table className="data">
+          <thead><tr><th>分類</th><th>重要度</th><th>内容</th></tr></thead>
+          <tbody>
+            {analysis.findings.map((finding, index) => (
+              <tr key={index}>
+                <td>{KIND_LABELS[finding.kind] ?? finding.kind}</td>
+                <td>{SEVERITY_LABELS[finding.severity] ?? finding.severity}</td>
+                <td>{finding.summary}{finding.detail !== "" && (<><br /><span className="hint">{finding.detail}</span></>)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }

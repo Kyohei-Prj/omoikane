@@ -27,6 +27,7 @@
 | U10 | 原文の選択範囲からのIssue作成 | Phase 4 | 完了 |
 | U11 | 設定画面（モデル・API接続先・実行設定の保存とCLIフラグ転送） | §1.1 設定 | 完了 |
 | U12 | Issue の APPLIED / VERIFIED 自動遷移（ChangeSet連動） | Phase 6 | 完了 |
+| U13 | 外部TTLの意味的差分分析（LLM、保存型） | Phase 8 | 完了 |
 
 ## データモデル（U0で確定）
 
@@ -224,6 +225,6 @@ U4 ではユーザーが手動で変更できる。APPLIED / VERIFIED への自�
 | 複数ファイル投入 | 現行パイプラインは単一文書 | U7以降で再検討 |
 | ~~詳細設定・設定画面~~ | U11で完了。`workspace/settings.json` に保存し、run/resume/chat/report の spawn にコマンド別许可フラグとして転送 | 空欄はCLI既定。上限回数はパイプライン側固定のため対象外 |
 | ~~Issue の APPLIED / VERIFIED 自動遷移~~ | U12で完了。ChangeSet の Issue リンク＋適用状態から決定論的に遷移（検証成功→VERIFIED、未成功→APPLIED） | 手動ステータス変更は従来どおり。DEFERRED / ACCEPTED は自動遷移の対象外 |
-| 外部TTLの意味的差分 | 構造差分のみ実装（LLM分析なし） | 意味的分析は別単位。構造差分からIssue化は済 |
+| ~~外部TTLの意味的差分~~ | U13で完了。構造差分＋両TTLを `.pi/prompts/import-analyze.md` の契約でLLMに渡し、findingsを `<IMP>.analysis.json` に保存して比較パネルに表示 | 比較先行の原則は維持（自動マージなし）。LLM出力はkind/severityを正規化し、捏造は契約プロンプトで禁止 |
 | 原文ハイライトの完全一致 | evidence の citation はLLM生成の引用で、原文と一字一句異なることがある | 詳細画面で一致状態と前後文脈を正直に表示する。一致しない場合は「原文と完全一致しません」と明記し、捏造しない |
 | ~~旧コンソールの削除~~ | U9で完了。成果物閲覧・チャット・イベント・DLまで新UIがカバー | 削除済み（`/console` は404） |

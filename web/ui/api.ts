@@ -68,6 +68,15 @@ export interface ImportDiffResult {
   diff: { classes: ImportDiff; properties: ImportDiff; axiom_count: { before: number; after: number } };
 }
 
+export interface AnalysisFinding { kind: string; severity: string; summary: string; detail: string }
+
+export interface AnalysisResult {
+  created_at: string;
+  run_id: string;
+  model: string;
+  findings: AnalysisFinding[];
+}
+
 export interface RunDetail {
   manifest: Manifest;
   events: Record<string, unknown>[];
@@ -242,6 +251,8 @@ export const api = {
   listImports: (projectId: string) => requestJson<ImportRecord[]>(`/api/projects/${encodeURIComponent(projectId)}/imports`),
   createImport: (projectId: string, body: { filename: string; contentBase64: string; note?: string }) => postJson<{ import_id: string }>(`/api/projects/${encodeURIComponent(projectId)}/imports`, body),
   importDiff: (projectId: string, importId: string, runId: string) => requestJson<ImportDiffResult>(`/api/projects/${encodeURIComponent(projectId)}/imports/${encodeURIComponent(importId)}/diff?run_id=${encodeURIComponent(runId)}`),
+  importAnalysis: (projectId: string, importId: string) => requestJson<{ analysis: AnalysisResult | null }>(`/api/projects/${encodeURIComponent(projectId)}/imports/${encodeURIComponent(importId)}/analysis`),
+  runImportAnalysis: (projectId: string, importId: string, runId: string) => postJson<{ analysis: AnalysisResult }>(`/api/projects/${encodeURIComponent(projectId)}/imports/${encodeURIComponent(importId)}/analyze`, { run_id: runId }),
   importIssue: (projectId: string, importId: string, body: { uri: string; direction: "added" | "removed" }) => postJson<{ issue_id: string }>(`/api/projects/${encodeURIComponent(projectId)}/imports/${encodeURIComponent(importId)}/issues`, body),
 };
 

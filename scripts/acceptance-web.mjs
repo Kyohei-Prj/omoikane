@@ -86,6 +86,9 @@ check("settings negative timeout 400", badInt.status === 400);
 const cleared = await post("/api/settings", { model: null, thinking: null, baseUrl: null, contextWindow: null, timeoutMs: null });
 check("settings clear 200", cleared.status === 200 && cleared.body?.model === null);
 
+const analysis = await get(`/api/projects/${PROJECT}/imports/IMP-001/analysis`);
+check("import analysis endpoint 200", analysis.status === 200 && (analysis.body?.analysis === null || Array.isArray(analysis.body?.analysis?.findings)));
+
 const failed = checks.filter(([, ok]) => !ok);
 console.log(`${checks.length - failed.length}/${checks.length} checks passed`);
 process.exit(failed.length === 0 ? 0 : 1);

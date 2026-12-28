@@ -12,7 +12,8 @@ import { allocateUserIssueId, ISSUE_CATEGORIES, ISSUE_SEVERITIES, ISSUE_STATUSES
 import { deriveIssuesForRun } from "./issue-derive.js";
 import { CHANGESET_FILES, changesetFilePath, createChangeSet, listChangeSetsInRun, readChangeSet, resolveProjectIdForRun, CHANGESET_ID_RE, type ChangeSet } from "../cli/changesets.js";
 import { createVersion, findVersion, listVersions, versionFilePath, type Version } from "./versions.js";
-import { allocateImportId, importsDir, importTtlPath, listImports, readImport, stagedImportPath, storeImport } from "./imports.js";
+import { allocateImportId, importsDir, importTtlPath, listImports, readImport, stagedImportPath, storeImport, type ImportRecord } from "./imports.js";
+import { analysisPrompt, parseFindings, readAnalysis, requestAnalysis, writeAnalysis, type AnalysisFinding, type AnalysisResult } from "./import-analysis.js";
 
 type ViewGroup = "running" | "awaiting" | "needs-review" | "failed" | "completed";
 
@@ -875,19 +876,67 @@ async function handleCreateImport(ctx: Ctx): Promise<boolean> {
   return true;
 }
 
-async function handleImportDiff(ctx: Ctx): Promise<boolean> {
+function requireImportRun(ctx: Ctx, runId: string): { project: Project; record: ImportRecord; currentTtl: string } {
   const project = requireProject(projectIdOf(ctx));
-  const importId = importIdOf(ctx);
-  const record = readImport(PROJECTS_DIR, project.project_id, importId);
+  const record = readImport(PROJECTS_DIR, project.project_id, importIdOf(ctx));
   if (record === null) throw new HttpError(404, "import not found");
-  const runId = new URL(ctx.req.url ?? "/", "http://localhost").searchParams.get("run_id") ?? "";
   if (!RUN_RE.test(runId) || !project.run_ids.includes(runId)) throw new HttpError(400, "run_id must belong to the project");
   const currentTtl = join(runDirOf(runId), "ontology", "ontology.ttl");
   if (!existsSync(currentTtl)) throw new HttpError(404, `run ${runId} has no ontology.ttl`);
-  const result = runPythonSync(["scripts/rdf/compare_ontologies.py", currentTtl, importTtlPath(PROJECTS_DIR, project.project_id, importId)]);
+  return { project, record, currentTtl };
+}
+
+function structuralDiff(projectId: string, record: ImportRecord, currentTtl: string): unknown {
+  const result = runPythonSync(["scripts/rdf/compare_ontologies.py", currentTtl, importTtlPath(PROJECTS_DIR, projectId, record.import_id)]);
   if (result.exitCode !== 0) throw new HttpError(502, stderrTail(result.stderr));
-  sendJson(ctx.res, 200, { import: record, run_id: runId, diff: JSON.parse(result.stdout) as unknown });
+  return JSON.parse(result.stdout) as unknown;
+}
+
+async function handleImportDiff(ctx: Ctx): Promise<boolean> {
+  const runId = new URL(ctx.req.url ?? "/", "http://localhost").searchParams.get("run_id") ?? "";
+  const { project, record, currentTtl } = requireImportRun(ctx, runId);
+  sendJson(ctx.res, 200, { import: record, run_id: runId, diff: structuralDiff(project.project_id, record, currentTtl) });
   return true;
+}
+
+async function handleImportAnalysis(ctx: Ctx): Promise<boolean> {
+  const project = requireProject(projectIdOf(ctx));
+  const record = readImport(PROJECTS_DIR, project.project_id, importIdOf(ctx));
+  if (record === null) throw new HttpError(404, "import not found");
+  sendJson(ctx.res, 200, { analysis: readAnalysis(PROJECTS_DIR, project.project_id, record.import_id) });
+  return true;
+}
+
+async function handleImportAnalyze(ctx: Ctx): Promise<boolean> {
+  const body = await parseObjectBody(ctx.req);
+  const runId = requiredString(body, "run_id");
+  const { project, record, currentTtl } = requireImportRun(ctx, runId);
+  sendJson(ctx.res, 200, { analysis: await analyzeOrFail(project.project_id, record, runId, currentTtl) });
+  return true;
+}
+
+async function analyzeOrFail(projectId: string, record: ImportRecord, runId: string, currentTtl: string): Promise<AnalysisResult> {
+  try {
+    return await runSemanticAnalysis(projectId, record, runId, currentTtl);
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(502, `analysis failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+async function runSemanticAnalysis(projectId: string, record: ImportRecord, runId: string, currentTtl: string): Promise<AnalysisResult> {
+  const importedTtl = importTtlPath(PROJECTS_DIR, projectId, record.import_id);
+  const packet = { import_id: record.import_id, run_id: runId, structural_diff: structuralDiff(projectId, record, currentTtl), current_ttl: readFileSync(currentTtl, "utf-8"), imported_ttl: readFileSync(importedTtl, "utf-8") };
+  const { model, text } = await requestAnalysis(readSettings(SETTINGS_FILE), analysisPrompt(ROOT, packet));
+  return saveAnalysis(projectId, record.import_id, runId, model, text);
+}
+
+function saveAnalysis(projectId: string, importId: string, runId: string, model: string, text: string): AnalysisResult {
+  let findings: AnalysisFinding[];
+  try { findings = parseFindings(text); } catch { throw new HttpError(502, "AI analysis reply could not be parsed"); }
+  const result: AnalysisResult = { created_at: new Date().toISOString(), run_id: runId, model, findings };
+  writeAnalysis(PROJECTS_DIR, projectId, importId, result);
+  return result;
 }
 
 async function handleImportIssue(ctx: Ctx): Promise<boolean> {
@@ -1220,6 +1269,8 @@ const ROUTES: Route[] = [
   { matches: (c) => routeMatches(c, "GET", ["api", "projects", "", "imports"]), run: handleListImports },
   { matches: (c) => routeMatches(c, "POST", ["api", "projects", "", "imports"]), run: handleCreateImport },
   { matches: (c) => routeMatches(c, "GET", ["api", "projects", "", "imports", "", "diff"]), run: handleImportDiff },
+  { matches: (c) => routeMatches(c, "GET", ["api", "projects", "", "imports", "", "analysis"]), run: handleImportAnalysis },
+  { matches: (c) => routeMatches(c, "POST", ["api", "projects", "", "imports", "", "analyze"]), run: handleImportAnalyze },
   { matches: (c) => routeMatches(c, "POST", ["api", "projects", "", "imports", "", "issues"]), run: handleImportIssue },
   { matches: (c) => routeMatches(c, "GET", ["api", "runs"]), run: handleListRuns },
   { matches: (c) => routeMatches(c, "POST", ["api", "runs"]), run: handleCreateRun },
