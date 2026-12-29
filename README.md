@@ -42,6 +42,7 @@ LLM 工程は pi SDK 経由でローカルの llama-server を使います（外
 
 - 公理と TTL の問題: `upsert_axioms`、`remove_axiom_ids`、任意の `ttl` からなる最小パッチを `apply_repair.py` で適用します。schema 検証は適用内で行われます
 - ルール、CQ、用語集、SPARQL の問題: 返答形式は成果物全体ですが、変更は診断された対象に限定します（minimal-repair ポリシー）
+- 設計工程（DESIGNING_ONTOLOGY）の gate 失敗（`check_provenance.py` の citation 不一致など）は、gate 出力から failures を合成して `design_failed` 遷移（`retry.context = design`）で修復ループに入ります。修復 Rounds は `validation/design-repair-NN/` にあり、`repair_complete` 後は GENERATING_SPARQL へ戻ります。上限超過や同一 failure の反復は NEEDS_REVIEW に路由します
 - 修復ラウンドの前後で5成果物 family のスナップショットを取り、`check_repair_diff.py` が差分を検査します。LOCAL と ENTITY の診断では、エントリ単位（rule_id、cq_id、term、query_id と対応する `.rq` ファイル）で診断対象以外の更新を拒否します
 
 修復の retry 上限は検証5回、監査2回です（manifest の `max_attempts` と `max_audit_attempts`）。診断が不可能な失敗（UNKNOWN、MULTIPLE_CAUSES、VALIDATION_INFRA_ISSUE など）または上限超過は `NEEDS_REVIEW` に遷移し、レポートを生成して停止します。
@@ -80,23 +81,26 @@ run id（`RUN-YYYYMMDD-NNN` 形式）が採番され、成果物が `workspace/r
 
 **パイプライン全体をローカルで動かしたい開発者として**、CLI ですべての工程を駆動し、pytest と typecheck で裏付けたい。
 
-## Web UI（Knowledge Studio）
+## Web UI（omoikane ワークスペース）
 
 ```bash
 bun run web    # フロントエンドをビルドして起動。既定 http://localhost:4317、ポートは PORT 環境変数で変更
 ```
 
-- `/` が新UI（React）です。ホームからプロジェクトを作成し（業務文書をアップロード）、プロジェクトとRunの状況、初期レビュー、完了サマリーを確認できます
-- 問題・改善事項（`#/issues`）と変更・バージョン（`#/changes`）も新UIです。監査・検証の所見からIssueを取り込み、AI修正案の差分レビュー、Versionの確定・比較・復元まで行えます
-- RunワークスペースのAIチャットは、修正提案の生成から承認・却下、差分レビュー、検証再実行まで一連の流れで完結します。ChangeSetにIssueをリンクして適用すると、検証成功ならVERIFIED、未成功ならAPPLIEDへ状態が自動遷移します
-- 外部TTL（GraphRAGなど）を取り込み、現行モデルとの構造差分からIssue化できます。「意味的差分の分析（AI）」で粒度・制約・ドメインの乖離などの意味的な変化を分析し、結果を保存できます。比較が標準で、自動マージはありません
-- 設定（`#/settings`）でモデル・API接続先・実行設定を保存できます。空欄の項目はCLIの既定値が使われ、run・resume・チャット・レポートの呼び出しへ引き継がれます
-- プロジェクトは `workspace/projects/*/project.json`、Issue・Version・外部TTLインポートは同じく配下の `issues/`・`versions/`・`imports/`、設定は `workspace/settings.json`、変更履歴は run 配下 `chat/changesets/` に保存されます（いずれもGit管理外）。manifest はパイプライン外から書き換えません
-- 旧Runコンソール（`/console`）は削除済みです。すべて新UIで完結します
+UIは1画面のワークスペースです。サイドバーがプロジェクトとRunのツリー、左ペインがAIとの協働（進捗・レビュー・確認事項・チャット）、右ペインが生成物のタブ表示です。
+
+- `#/new` で業務文書をアップロードしてプロジェクトを作成すると、生成が自動始まります。進捗は業務用語で表示され、内部の状態名やagent名は見せません
+- レビュー承認（AWAITING_APPROVAL）では左ペインに判断質問と解釈候補が出ます。回答できない項目は空欄のまま「未規定（UNSPECIFIED）」として承認できます
+- 完了・確認停止（COMPLETED / NEEDS_REVIEW）のRunでは、左ペインに「確認が必要な事項」が出ます。忠実性監査・検証・ユーザー指摘を1つの一覧に統合し、各項目から原文の根拠をたどれます
+- 「修正する」を押すと、問題の文脈入りの下書きがチャットにはいります。業務上の正しい姿を文章で加筆して送信すると、AIが修正提案を作り、承認すると検証を再実行して反映します。新規 error を持ち込む修正は自動で復元されます
+- 右ペインのタブは 概要・業務ルール・業務上の質問・用語・知識モデル・回答方法・原文・検証・監査・履歴（Versionの確定・比較・復元と変更記録）・取込（外部TTLの構造・意味的差分）です。原文の選択範囲から確認事項を直接作成できます
+- 旧形式のURL（`#/runs/...`、`#/projects/...`）はワークスペースのURLへ正規化されます
+- 設定（`#/settings`）でモデル・API接続先・実行設定を保存できます。空欄の項目はCLIの既定値が使われます
+- データはファイルシステムのみ。プロジェクトは `workspace/projects/*/project.json`、確認事項・Version・取込は配下の `issues/`・`versions/`・`imports/`、変更履歴は run 配下 `chat/changesets/`、設定は `workspace/settings.json`（いずれもGit管理外）。manifest はパイプライン外から書き換えません
 - Web server は CLI を subprocess として起動します。同時実行できる run は1つです
 - Web server は既定で全インターフェースにリッスンし、APIは認証なしです。信頼できないネットワークには公開しないでください
-- サーバ起動後に `node scripts/acceptance-web.mjs` を実行すると、API・Version・インポート・冪等性・gate・設定・自動遷移・解析の受け入れチェック（28項目）を回せます。既定のチェック対象は `PROJ-20261228-002` / `RUN-20261228-005` です。別データでは `WEB_BASE` / `WEB_PROJECT` / `WEB_RUN` 環境変数で上書きしてください
-- データベースはありません。run の一覧は `workspace/runs/*/manifest.json` から導出します
+- サーバ起動後に `node scripts/acceptance-web.mjs` でAPI受け入れチェック（28項目）、`scripts/verify-workspace-ui.ts`（Playwright、前提は同ディレクトリのREADME参照）でUI受け入れチェック（18項目）を回せます。既定のチェック対象は `PROJ-20261228-002` / `RUN-20261228-005` です
+- 設計 gate 修復の路由は `bun run scripts/verify-design-repair-route.ts` で検証できます（LLM 不要、`workspace/runs/RUN-20261228-008` の gate 出力を使用）
 
 ## CLI
 
