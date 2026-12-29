@@ -29,7 +29,7 @@
 | レビュー承認（AWAITING_APPROVAL） | 人間 | `review/review.json` の回答 | review.schema.json |
 | CQ生成（GENERATING_CQ） | cq-designer | `cqs/cqs.json` | cq.schema.json、`check_references.py` |
 | 用語定義（DEFINING_TERMS） | ontology-engineer | `terminology/glossary.json` | glossary.schema.json、`check_references.py` |
-| オントロジー設計（DESIGNING_ONTOLOGY） | ontology-engineer | `ontology/assertions.json`、`ontology/ontology.ttl` | axiom.schema.json、`check_provenance.py`、`parse_turtle.py` |
+| オントロジー設計（DESIGNING_ONTOLOGY） | ontology-engineer | `ontology/assertions.json`、`ontology/ontology.ttl` | axiom.schema.json、`check_provenance.py`、`parse_turtle.py`、`check_vocabulary.py` |
 | 忠実性監査（AUDITING_FIDELITY） | fidelity-auditor | `fidelity/fidelity.json`（通過時 manifest に `ontology_freeze`） | fidelity.schema.json |
 | SPARQL生成（GENERATING_SPARQL） | query-engineer | `sparql/*.rq`、`sparql/queries.json` | `parse_turtle.py`、`check_sparql.py` |
 | 検証（VALIDATING） | Python | `validation/iteration-NN/` | 下記「検証と修復」 |
@@ -43,7 +43,7 @@ Orchestrator の手順全体は `.pi/skills/pipeline-orchestration/SKILL.md` に
 
 ### 検証と修復（VALIDATING / REPAIRING）
 
-検証 iteration は SHACL 検証、SPARQL 実行、Turtle パース、SPARQL チェック、出典チェックの5 gate を実行し、`collect_validation.py` が結果を `validation/iteration-NN/` に集約します。失敗時は validation-analyst が診断し、failure.schema.json 準拠の失敗報告を出力します。routing は根本原因別に分かれます。
+検証 iteration は SHACL 検証、SPARQL 実行、Turtle パース、SPARQL チェック、出典チェック、語彙宣言チェックの6 gate を実行し、`collect_validation.py` が結果を `validation/iteration-NN/` に集約します。失敗時は validation-analyst が診断し、failure.schema.json 準拠の失敗報告を出力します。routing は根本原因別に分かれます。
 
 - 公理と TTL の問題: `upsert_axioms`、`remove_axiom_ids`、任意の `ttl` からなる最小パッチを `apply_repair.py` で適用します。schema 検証は適用内で行われます
 - ルール、CQ、用語集、SPARQL の問題: 返答形式は成果物全体ですが、変更は診断された対象に限定します（minimal-repair ポリシー）
@@ -101,7 +101,7 @@ docs/              設計文書
 ## テスト
 
 ```bash
-uv run pytest        # 202 件
+uv run pytest        # 206 件
 ```
 
 ## 読了後の参照

@@ -60,7 +60,7 @@ description: Orchestrator ランブック（live オントロジーパイプラ�
 
 4. **返答処理**：返答を `<run>/logs/agent-reply-<stage>.txt` へ保存 → **トップレベルキー・ゲート**（契約外キーは strip＋ログ。黙って許容しない）→ `scripts/extract_reply.py` で JSON 抽出。コードフェンスで包まれた返答は JSON-only 契約違反であり、`scripts/extract_reply.py` でフェンスを剥がして `logs/fence-stripped-<stage>.txt` に記録してから処理する（黙って許容しない）
 5. **schema 検証（ゲート）**：`uv run python scripts/validate_artifact.py schemas/<x>.schema.json <instance>` — exit 0 必須。出力は `logs/validate-<stage>.txt` へ tee
-6. **工程別ゲート**：DESIGNING_ONTOLOGY → `scripts/check_provenance.py`／GENERATING_SPARQL → `scripts/rdf/parse_turtle.py` ＋ `check_sparql.py`（knowledge_scope 整合を含む）／VALIDATING → §5
+6. **工程別ゲート**：DESIGNING_ONTOLOGY → `scripts/check_provenance.py` ＋ `scripts/rdf/check_vocabulary.py`／GENERATING_SPARQL → `scripts/rdf/parse_turtle.py` ＋ `check_sparql.py`（knowledge_scope 整合を含む）／VALIDATING → §5
 7. **遷移＋保存**：`RunMachine(m).<method>()` → `m.save(<run>/manifest.json)`（API は §6）
 8. **artifacts 記録**：各成果物のパスを `manifest.artifacts` に記録
 9. **証拠**：全 script 出力を tee で `<run>/logs/` へ保存
@@ -78,7 +78,7 @@ description: Orchestrator ランブック（live オントロジーパイプラ�
 
 1. `scripts/rdf/validate_shacl.py <run> <NN>` — SHACL（`validation/iteration-<NN>/shacl.json`）
 2. `scripts/rdf/execute_sparql.py <run> <NN>` — SPARQL実行＋期待結果アサーション（`sparql.json`）
-3. 毎イテレーション必須: `scripts/rdf/parse_turtle.py --json` / `scripts/rdf/check_sparql.py --json` / `scripts/check_provenance.py --json` を `validation/iteration-<NN>/` 配下に出力する（`validate_shacl.py`・`execute_sparql.py` と並べて `collect_validation.py` の前に実行する。`check_sparql.py --json` は常に `--json` ファイルを書き出す）
+3. 毎イテレーション必須: `scripts/rdf/parse_turtle.py --json` / `scripts/rdf/check_sparql.py --json` / `scripts/check_provenance.py --json` / `scripts/rdf/check_vocabulary.py --json` を `validation/iteration-<NN>/` 配下に出力する（`validate_shacl.py`・`execute_sparql.py` と並べて `collect_validation.py` の前に実行する。`check_sparql.py --json` は常に `--json` ファイルを書き出す）
 4. `scripts/reporting/collect_validation.py <run> <NN> [--final]` — `validation/iteration-<NN>/validation.json` を生成（成功時のみ `validation/final/` へ snapshot）
 
 **OWL 論理整合性は未検査**（Reasoner 未導入。依存追加はユーザー承認が必要 — 設計書 §8 の拡張ポイント）。レポートでは「RDF構文妥当 / SHACL適合 / OWL整合性未検査 / CQ検証 / Fidelity Audit」を区別して報告する。

@@ -17,7 +17,7 @@
         "properties": {
           "validation_id": { "type": "string" },
           "validator": {
-            "enum": ["TURTLE_PARSE", "SHACL", "SPARQL_SYNTAX", "SPARQL_EXECUTION", "PROVENANCE", "REFERENCES", "CQ_COVERAGE", "OWL_CONSISTENCY", "FIDELITY"]
+            "enum": ["TURTLE_PARSE", "SHACL", "SPARQL_SYNTAX", "SPARQL_EXECUTION", "PROVENANCE", "REFERENCES", "CQ_COVERAGE", "OWL_CONSISTENCY", "FIDELITY", "VOCABULARY"]
           },
           "target_id": {
             "description": "違反・失敗の対象ID（axiom_id / query_id / CQ id など）。全体検証では null",
