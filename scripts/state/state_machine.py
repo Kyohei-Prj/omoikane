@@ -58,10 +58,10 @@ _NEXT_STAGE = {
     PipelineState.EXTRACTING_RULES: PipelineState.AWAITING_APPROVAL,
     PipelineState.GENERATING_CQ: PipelineState.DEFINING_TERMS,
     PipelineState.DEFINING_TERMS: PipelineState.DESIGNING_ONTOLOGY,
-    PipelineState.DESIGNING_ONTOLOGY: PipelineState.GENERATING_SPARQL,
+    PipelineState.DESIGNING_ONTOLOGY: PipelineState.AUDITING_FIDELITY,
+    PipelineState.AUDITING_FIDELITY: PipelineState.GENERATING_SPARQL,
     PipelineState.GENERATING_SPARQL: PipelineState.VALIDATING,
-    PipelineState.VALIDATING: PipelineState.AUDITING_FIDELITY,
-    PipelineState.AUDITING_FIDELITY: PipelineState.COMPLETED,
+    PipelineState.VALIDATING: PipelineState.COMPLETED,
 }
 
 
@@ -85,6 +85,11 @@ class RunMachine:
     def stage_complete(self) -> None:
         self._guard_progress()
         self._set_state(_next_stage_or_raise(self._state()))
+        if self._state() is PipelineState.GENERATING_SPARQL:
+            self._freeze_ontology()
+
+    def _freeze_ontology(self) -> None:
+        self.manifest["ontology_freeze"] = {"frozen_at": datetime.now(timezone.utc).isoformat()}
 
     def validation_failed(self, failure_id: str = None) -> None:
         self._guard_progress()
@@ -111,7 +116,9 @@ class RunMachine:
         self._set_state(self._post_repair_state(context))
 
     def _post_repair_state(self, context: str | None) -> PipelineState:
-        return PipelineState.GENERATING_SPARQL if context == "design" else PipelineState.VALIDATING
+        if context == "validation":
+            return PipelineState.VALIDATING
+        return PipelineState.AUDITING_FIDELITY
 
     def audit_failed(self, finding_id: str = None) -> None:
         self._guard_progress()

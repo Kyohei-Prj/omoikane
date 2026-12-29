@@ -123,7 +123,6 @@ def test_e2e_ingest_to_completed_report(tmp_path):
 def _exhaust_audit_repairs(machine: RunMachine) -> None:
     for _ in range(2):
         machine.repair_complete()
-        machine.stage_complete()
         machine.audit_failed("FID-001")
 
 

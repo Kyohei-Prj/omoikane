@@ -80,6 +80,14 @@
         }
       }
     },
+    "ontology_freeze": {
+      "description": "AUDITING_FIDELITY 通過時に記録。オントロジーの意味的確定（freeze）を示し、GENERATING_SPARQL を解禁する",
+      "type": "object",
+      "required": ["frozen_at"],
+      "properties": {
+        "frozen_at": { "type": "string" }
+      }
+    },
     "artifacts": { "type": "object" },
     "last_error": { "type": ["string", "null"] }
   }

@@ -68,8 +68,9 @@ def exhaust_repairs_then_fail(machine):
 
 
 def reach_auditing(machine):
-    reach_validating(machine)
-    machine.stage_complete()
+    approve_rules(machine)
+    while machine.manifest["status"] != "AUDITING_FIDELITY":
+        machine.stage_complete()
 
 
 def assert_rejected(machine, event):
@@ -144,7 +145,7 @@ def test_audit_repair_counts_audit_attempts_not_validation_attempts():
     machine.repair_complete()
     retry = machine.manifest["retry"]
     assert (machine.manifest["status"], retry["audit_attempts"], retry["attempts"], retry["context"]) == (
-        "VALIDATING", 1, 0, None)
+        "AUDITING_FIDELITY", 1, 0, None)
 
 
 def test_validation_repair_does_not_consume_audit_attempts():
@@ -160,10 +161,8 @@ def test_two_audit_repairs_then_third_failure_needs_review():
     reach_auditing(machine)
     machine.audit_failed()
     machine.repair_complete()
-    machine.stage_complete()
     machine.audit_failed()
     machine.repair_complete()
-    machine.stage_complete()
     machine.audit_failed()
     assert (machine.manifest["status"], machine.manifest["retry"]["audit_attempts"]) == ("NEEDS_REVIEW", 2)
 
@@ -173,10 +172,8 @@ def test_same_finding_repeated_three_times_needs_review():
     reach_auditing(machine)
     machine.audit_failed("FID-001")
     machine.repair_complete()
-    machine.stage_complete()
     machine.audit_failed("FID-001")
     machine.repair_complete()
-    machine.stage_complete()
     machine.audit_failed("FID-001")
     assert machine.manifest["status"] == "NEEDS_REVIEW"
 
@@ -267,13 +264,22 @@ def test_design_gate_failure_routes_to_design_repair():
     assert (machine.manifest["status"], machine.manifest["retry"]["context"]) == ("REPAIRING", "design")
 
 
-def test_design_repair_returns_to_sparql_generation():
+def test_design_repair_returns_to_ontology_audit():
     machine = new_machine()
     reach_designing(machine)
     machine.design_failed("DFG-01-AX-0004")
     machine.repair_complete()
     retry = machine.manifest["retry"]
-    assert (machine.manifest["status"], retry["context"], retry["attempts"]) == ("GENERATING_SPARQL", None, 1)
+    assert (machine.manifest["status"], retry["context"], retry["attempts"]) == ("AUDITING_FIDELITY", None, 1)
+
+
+def test_audit_pass_freezes_ontology_before_query_generation():
+    machine = new_machine()
+    reach_auditing(machine)
+    assert "ontology_freeze" not in machine.manifest
+    machine.stage_complete()
+    assert machine.manifest["status"] == "GENERATING_SPARQL"
+    assert machine.manifest["ontology_freeze"]["frozen_at"]
 
 
 def test_design_failure_at_max_attempts_needs_review():
