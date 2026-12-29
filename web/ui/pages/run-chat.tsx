@@ -7,21 +7,20 @@ const TARGET_LABELS: Record<string, string> = { rules: "業務ルール", cqs: "
 const PROPOSAL_STATUS_LABELS: Record<string, string> = { pending: "承認待ち", applied: "反映済み", failed: "失敗（復元済み）", rejected: "破棄済み" };
 const CHAT_STATES: ReadonlySet<string> = new Set(["COMPLETED", "NEEDS_REVIEW"]);
 
-export function RunChatPanel({ runId, status }: { runId: string; status: string }): ReactNode {
+export function RunChatPanel({ runId, status, draft, setDraft }: { runId: string; status: string; draft: string; setDraft: (text: string) => void }): ReactNode {
   const chat = useFetch(() => api.chat(runId), 8000);
   if (!CHAT_STATES.has(status)) {
     return (
-      <div className="card" style={{ marginTop: 16 }}>
+      <div className="card">
         <strong style={{ fontSize: 13 }}>AIチャット</strong>
         <p className="hint" style={{ marginBottom: 0 }}>Runが完了（COMPLETED / NEEDS_REVIEW）した状態で利用できます。</p>
       </div>
     );
   }
-  return <ChatBody runId={runId} chat={chat} />;
+  return <ChatBody runId={runId} chat={chat} draft={draft} setDraft={setDraft} />;
 }
 
-function ChatBody({ runId, chat }: { runId: string; chat: ReturnType<typeof useFetch<RunChat>> }): ReactNode {
-  const [draft, setDraft] = useState("");
+function ChatBody({ runId, chat, draft, setDraft }: { runId: string; chat: ReturnType<typeof useFetch<RunChat>>; draft: string; setDraft: (text: string) => void }): ReactNode {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const proposals = new Map((chat.data?.proposals ?? []).map((item) => [item.proposal_id, item]));
@@ -41,15 +40,15 @@ function ChatBody({ runId, chat }: { runId: string; chat: ReturnType<typeof useF
     }
   };
   return (
-    <section className="card" style={{ marginTop: 16 }} aria-label="AIチャット">
+    <section className="card" aria-label="AIチャット">
       <strong style={{ fontSize: 13 }}>AIチャット</strong>
       <p className="hint">業務上の正しい姿を説明してください。修正指示は構造化された提案になり、承認すると検証を再実行して反映されます。</p>
       {chat.error !== null && <ErrorNote message={chat.error} />}
       {(chat.data?.messages ?? []).map((message, index) => (
         <MessageCard key={index} message={message} proposal={proposals.get(String(message.proposal_id))} runId={runId} onChanged={chat.reload} />
       ))}
-      <div className="form-field" style={{ marginBottom: 8 }}>
-        <textarea rows={3} value={draft} disabled={busy} placeholder="例: BR-001の14日以内を公理に表現してください" onChange={(event) => setDraft(event.target.value)} aria-label="チャットメッセージ" />
+      <div className="form-field">
+        <textarea rows={3} value={draft} disabled={busy} placeholder="例: 契約の更新には双方の合意が必要で、自動更新はない。このルールを反映してください" onChange={(event) => setDraft(event.target.value)} aria-label="チャットメッセージ" />
       </div>
       {error !== null && <ErrorNote message={error} />}
       <div className="wizard-actions">

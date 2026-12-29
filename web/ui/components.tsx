@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
+import { useState, type ChangeEvent } from "react";
 import type { PipelineState } from "../../cli/types.js";
-import { GROUP_META, STATE_LABELS, STATUS_LABELS, VIEW_GROUPS } from "./states.js";
+import { api } from "./api.js";
+import { GROUP_META, STATE_LABELS, STATUS_LABELS, VIEW_GROUPS, CATEGORY_LABELS, SEVERITY_LABELS } from "./states.js";
+import { errorText } from "./hooks.js";
 
 export function StatusBadge({ status }: { status: PipelineState }): ReactNode {
   const group = VIEW_GROUPS[status];
@@ -52,4 +55,60 @@ export function IssueStatusBadge({ status }: { status: string }): ReactNode {
 export function formatDateTime(iso: string): string {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString("ja-JP", { dateStyle: "short", timeStyle: "short" });
+}
+
+export function CreateIssueDialog({ projectId, runId, onClose, onCreated, initialCitation = "" }: { projectId: string; runId?: string; onClose: () => void; onCreated?: () => void; initialCitation?: string }): ReactNode {
+  const [form, setForm] = useState({ title: "", description: "", category: "AMBIGUOUS_KNOWLEDGE", severity: "medium", citation: initialCitation });
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const set = (key: keyof typeof form) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => setForm({ ...form, [key]: event.target.value });
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.createIssue(projectId, runId === undefined ? form : { ...form, run_id: runId });
+      onCreated?.();
+      onClose();
+    } catch (createError) {
+      setError(errorText(createError));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="modal-overlay" role="dialog" aria-label="確認事項を新規作成" onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}>
+      <div className="modal">
+        <h3 style={{ marginTop: 0 }}>確認事項を新規作成</h3>
+        <div className="form-field">
+          <label htmlFor="issue-title">タイトル（必須）</label>
+          <input id="issue-title" type="text" value={form.title} onChange={set("title")} autoFocus />
+        </div>
+        <div className="form-field">
+          <label htmlFor="issue-desc">説明</label>
+          <textarea id="issue-desc" rows={3} value={form.description} onChange={set("description")} />
+        </div>
+        <div className="form-field">
+          <label htmlFor="issue-category">分類</label>
+          <select id="issue-category" value={form.category} onChange={set("category")}>
+            {Object.entries(CATEGORY_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </div>
+        <div className="form-field">
+          <label htmlFor="issue-severity">重要度</label>
+          <select id="issue-severity" value={form.severity} onChange={set("severity")}>
+            {Object.entries(SEVERITY_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </div>
+        <div className="form-field">
+          <label htmlFor="issue-citation">原文の引用（任意）</label>
+          <textarea id="issue-citation" rows={2} value={form.citation} onChange={set("citation")} placeholder="原文から貼り付けた一文" />
+        </div>
+        {error !== null && <p className="error-text" role="alert">{error}</p>}
+        <div className="wizard-actions">
+          <button type="button" onClick={onClose} disabled={busy}>キャンセル</button>
+          <button type="button" className="primary" onClick={() => void submit()} disabled={busy || form.title.trim() === ""}>{busy ? "作成中…" : "作成する"}</button>
+        </div>
+      </div>
+    </div>
+  );
 }

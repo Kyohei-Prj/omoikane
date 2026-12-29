@@ -82,8 +82,8 @@ function VersionBody({ detail }: { detail: VersionDetail }): ReactNode {
         <div className="meta-list">
           <span>検証: <ValidationMark validation={version.validation} /></span>
           <span>作成: {formatDateTime(version.created_at)}</span>
-          <span>Run: <a href={`#/runs/${encodeURIComponent(version.run_id)}`}>{version.run_id}</a></span>
-          <span>プロジェクト: <a href={`#/projects/${encodeURIComponent(version.project_id)}`}>{projectName}</a></span>
+          <span>Run: <a href={`#/r/${encodeURIComponent(version.run_id)}`}>{version.run_id}</a></span>
+          <span>プロジェクト: <a href={`#/p/${encodeURIComponent(version.project_id)}`}>{projectName}</a></span>
         </div>
         {version.note !== "" && <p style={{ marginBottom: 0 }}>{version.note}</p>}
       </div>

@@ -1,34 +1,116 @@
 import { useState, type ReactNode } from "react";
 import { api, artifactUrl, type ReviewData, type ReviewItem } from "../api.js";
-import { CountStat, ErrorNote, PageHeader, PassFail, StatusBadge } from "../components.js";
+import { CountStat, ErrorNote, PassFail, StatusBadge } from "../components.js";
 import { errorText, useFetch } from "../hooks.js";
-import { ARTIFACT_LINKS, REPORT_LINK, STAGE_ARTIFACTS, STAGE_LABELS, STAGE_ORDER, STATE_LABELS, TERMINAL_STATES } from "../states.js";
+import { STAGE_ARTIFACTS, STAGE_LABELS, STAGE_ORDER, STATE_LABELS, TERMINAL_STATES } from "../states.js";
 import { RunChatPanel } from "./run-chat.js";
 import { RunArtifacts } from "./run-artifacts.js";
-import type { ArtifactCounts } from "../api.js";
+import { FindingsPanel } from "./workspace-findings.js";
+import type { ArtifactCounts, Issue } from "../api.js";
 import type { Manifest, PipelineState } from "../../../cli/types.js";
 
-export function RunPage({ runId }: { runId: string }): ReactNode {
+export function RunWorkspace({ runId }: { runId: string }): ReactNode {
   const { data, error } = useFetch(() => api.runDetail(runId), 3000);
+  const [splitPct, setSplitPct] = usePaneSplit();
+  const [chatDraft, setChatDraft] = useState("");
   if (data === null) return error !== null ? <ErrorNote message={error} /> : <p className="hint">読み込み中…</p>;
-  const { manifest, events, active, counts } = data;
+  const { manifest, events, active, counts, project_id } = data;
+  return (
+    <div className="workspace" style={{ gridTemplateColumns: `${splitPct}% 6px 1fr` }}>
+      <div className="pane pane-left">
+        <RunLeftPane manifest={manifest} events={events} active={active} counts={counts} projectId={project_id} chatDraft={chatDraft} setChatDraft={setChatDraft} fetchError={error} />
+      </div>
+      <div
+        className="pane-divider"
+        role="separator"
+        aria-label="ペイン幅の調整"
+        aria-orientation="vertical"
+        aria-valuenow={Math.round(splitPct)}
+        tabIndex={0}
+        onMouseDown={(event) => startDrag(event, setSplitPct)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowLeft") setSplitPct(splitPct - 2);
+          if (event.key === "ArrowRight") setSplitPct(splitPct + 2);
+        }}
+      />
+      <div className="pane pane-right">
+        <RunArtifacts runId={manifest.run_id} projectId={project_id} counts={counts} />
+      </div>
+    </div>
+  );
+}
+
+function usePaneSplit(): [number, (pct: number) => void] {
+  const [pct, setPct] = useState(() => clampSplit(Number(sessionStorage.getItem("workspace-split") ?? "40")) || 40);
+  const update = (next: number) => {
+    const clamped = clampSplit(next);
+    setPct(clamped);
+    sessionStorage.setItem("workspace-split", String(clamped));
+  };
+  return [pct, update];
+}
+
+function clampSplit(value: number): number {
+  return Number.isFinite(value) ? Math.min(70, Math.max(25, value)) : 40;
+}
+
+function startDrag(event: React.MouseEvent, setSplitPct: (pct: number) => void): void {
+  event.preventDefault();
+  const container = (event.target as HTMLElement).parentElement;
+  if (container === null) return;
+  document.body.style.userSelect = "none";
+  const move = (moveEvent: MouseEvent) => {
+    const rect = container.getBoundingClientRect();
+    setSplitPct(((moveEvent.clientX - rect.left) / rect.width) * 100);
+  };
+  const up = () => {
+    document.body.style.userSelect = "";
+    window.removeEventListener("mousemove", move);
+    window.removeEventListener("mouseup", up);
+  };
+  window.addEventListener("mousemove", move);
+  window.addEventListener("mouseup", up);
+}
+
+function RunLeftPane({ manifest, events, active, counts, projectId, chatDraft, setChatDraft, fetchError }: {
+  manifest: Manifest; events: Record<string, unknown>[]; active: boolean; counts: ArtifactCounts | null; projectId: string;
+  chatDraft: string; setChatDraft: (text: string) => void; fetchError: string | null;
+}): ReactNode {
   return (
     <>
-      <PageHeader title={manifest.run_id} subtitle={STATE_LABELS[manifest.status]} action={<StatusBadge status={manifest.status} />} />
-      {error !== null && <ErrorNote message={`最新の状態を取得できませんでした: ${error}`} />}
+      <header className="workspace-head">
+        <div>
+          <h1>{manifest.run_id}</h1>
+          <p className="subtitle">{STATE_LABELS[manifest.status]}</p>
+        </div>
+        <StatusBadge status={manifest.status} />
+      </header>
+      {fetchError !== null && <ErrorNote message={`最新の状態を取得できませんでした: ${fetchError}`} />}
       <RunActions manifest={manifest} active={active} />
-      {manifest.status === "AWAITING_APPROVAL" && <ReviewPanel runId={runId} />}
       {manifest.status === "FAILED" && <FailedBanner manifest={manifest} />}
       {manifest.status === "NEEDS_REVIEW" && <NeedsReviewBanner manifest={manifest} />}
       <StageProgress manifest={manifest} />
+      {manifest.status === "AWAITING_APPROVAL" && <ReviewPanel runId={manifest.run_id} />}
       {TERMINAL_STATES.has(manifest.status) && counts !== null && <CompletionSummary counts={counts} />}
-      {counts === null && TERMINAL_STATES.has(manifest.status) && <p className="hint">生成成果物はまだありません。</p>}
-      <RunArtifacts runId={manifest.run_id} projectId={data.project_id} />
-      <RunChatPanel runId={manifest.run_id} status={manifest.status} />
-      <ArtifactLinks manifest={manifest} />
+      {(manifest.status === "COMPLETED" || manifest.status === "NEEDS_REVIEW") && projectId !== "" && (
+        <FindingsPanel projectId={projectId} runId={manifest.run_id} onFix={(issue) => setChatDraft(fixDraftOf(issue))} />
+      )}
+      <RunChatPanel runId={manifest.run_id} status={manifest.status} draft={chatDraft} setDraft={setChatDraft} />
       <EventLog events={events} />
     </>
   );
+}
+
+function fixDraftOf(issue: Issue): string {
+  const citation = issue.evidence[0]?.citation ?? "";
+  const lines = [
+    "次の確認事項について、業務上の正しい姿を説明して修正してください。",
+    `問題: ${issue.title}`,
+    `内容: ${issue.description}`,
+  ];
+  if (citation !== "") lines.push(`原文の引用: 「${citation}」`);
+  lines.push("実際の業務では次のとおりです: ");
+  return lines.join("\n");
 }
 
 function RunActions({ manifest, active }: { manifest: Manifest; active: boolean }): ReactNode {
@@ -62,19 +144,19 @@ function RunActions({ manifest, active }: { manifest: Manifest; active: boolean 
 
 function FailedBanner({ manifest }: { manifest: Manifest }): ReactNode {
   return (
-    <div className="card" style={{ borderColor: "#fecdca", background: "var(--color-error-soft)", marginBottom: 16 }}>
+    <div className="card banner-fail">
       <strong>✕ 生成に失敗しました</strong>
-      <p style={{ margin: "8px 0 0" }}>{manifest.last_error ?? "理由が記録されていません。イベントログを確認してください。"}</p>
-      <p className="hint" style={{ margin: "8px 0 0" }}>失敗したRunは再開できません。新しいプロジェクトとして再実行してください。</p>
+      <p>{manifest.last_error ?? "理由が記録されていません。イベントログを確認してください。"}</p>
+      <p className="hint">失敗したRunは再開できません。新しいプロジェクトとして再実行してください。</p>
     </div>
   );
 }
 
 function NeedsReviewBanner({ manifest }: { manifest: Manifest }): ReactNode {
   return (
-    <div className="card" style={{ borderColor: "#fedf89", background: "var(--color-warning-soft)", marginBottom: 16 }}>
+    <div className="card banner-warn">
       <strong>⚠ 確認が必要です</strong>
-      <p style={{ margin: "8px 0 0" }}>{manifest.last_error ?? "パイプラインは確認が必要な状態で停止しています。"} 確定済みの成果物は以下のリンクから閲覧できます。</p>
+      <p>{manifest.last_error ?? "パイプラインは確認が必要な状態で停止しています。"} 確定済みの成果物は右ペインから閲覧できます。</p>
     </div>
   );
 }
@@ -101,30 +183,18 @@ function StageProgress({ manifest }: { manifest: Manifest }): ReactNode {
 
 function CompletionSummary({ counts }: { counts: ArtifactCounts }): ReactNode {
   return (
-    <div className="card" style={{ marginTop: 16 }}>
+    <div className="card">
       <strong>生成物と品質の要約</strong>
-      <p className="hint" style={{ margin: "4px 0 0" }}>生成が完了していても、品質上の問題が残っている場合があります。</p>
       <div className="count-row">
         <CountStat label="業務ルール" value={counts.rules} />
         <CountStat label="用語" value={counts.glossary} />
         <CountStat label="業務上の質問" value={counts.cqs} />
         <CountStat label="公理" value={counts.axioms} />
       </div>
-      <div className="meta-list" style={{ marginTop: 12 }}>
+      <div className="meta-list">
         <span>検証: <PassFail value={counts.validation_passed} /></span>
         <span>忠実性監査: <PassFail value={counts.fidelity_passed} /></span>
       </div>
-    </div>
-  );
-}
-
-function ArtifactLinks({ manifest }: { manifest: Manifest }): ReactNode {
-  const links = ARTIFACT_LINKS.filter(({ manifestKey }) => manifest.artifacts[manifestKey] !== undefined);
-  const withReport = TERMINAL_STATES.has(manifest.status) ? [...links, REPORT_LINK] : links;
-  if (withReport.length === 0) return null;
-  return (
-    <div className="artifact-links" aria-label="成果物">
-      {withReport.map(({ serveKey, label }) => <a key={serveKey} href={artifactUrl(manifest.run_id, serveKey)}>{label}</a>)}
     </div>
   );
 }
@@ -133,7 +203,7 @@ function EventLog({ events }: { events: Record<string, unknown>[] }): ReactNode 
   if (events.length === 0) return null;
   return (
     <details className="event-log">
-      <summary>イベントログ（{events.length}件）</summary>
+      <summary>実行ログ（{events.length}件）</summary>
       <pre>{events.map((event) => JSON.stringify(event)).join("\n")}</pre>
     </details>
   );
@@ -172,7 +242,7 @@ function ReviewPanel({ runId }: { runId: string }): ReactNode {
     void submit([]);
   };
   return (
-    <section className="card" style={{ marginBottom: 16 }} aria-label="業務上の判断">
+    <section className="card" aria-label="業務上の判断">
       <strong>業務上の判断を確認しています</strong>
       <p className="hint">AIが判断できない曖昧点です。回答できない項目は空欄のままで「未規定（UNSPECIFIED）」として承認されます。入力済みの回答はブラウザ内に保存され、ページを離れても戻せます。</p>
       {asked.length === 0 && <p>確認項目はありません。そのまま承認できます。</p>}
@@ -187,7 +257,7 @@ function ReviewPanel({ runId }: { runId: string }): ReactNode {
               )}
             </div>
           ))}
-          <div className="form-field" style={{ marginBottom: 0 }}>
+          <div className="form-field">
             <label htmlFor={`answer-${item.item_id}`}>あなたの判断（任意・1行）</label>
             <textarea
               id={`answer-${item.item_id}`}
@@ -202,7 +272,7 @@ function ReviewPanel({ runId }: { runId: string }): ReactNode {
       {error !== null && <ErrorNote message={error} />}
       <div className="wizard-actions">
         <span className="hint">未回答: {unanswered}件 / 確認項目: {asked.length}件</span>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div className="actions-row">
           <button type="button" disabled={busy} onClick={approveAllUnspecified}>全件UNSPECIFIEDで承認する</button>
           <button type="button" className="primary" disabled={busy} onClick={() => void submit(asked.map((item) => drafts[item.item_id] ?? ""))}>
             {busy ? "送信中…" : "回答して次へ進む"}

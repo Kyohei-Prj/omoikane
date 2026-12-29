@@ -14,7 +14,7 @@ export function HomePage(): ReactNode {
       <PageHeader
         title="ホーム"
         subtitle="プロジェクトの状況と、次に取るべき行動"
-        action={<a className="button primary" href="#/projects/new">新しいプロジェクトを作成</a>}
+        action={<a className="button primary" href="#/new">新しいプロジェクトを作成</a>}
       />
       {projects.error !== null && <ErrorNote message={projects.error} />}
       {projects.loading && projects.data === null && <p className="hint">読み込み中…</p>}
@@ -50,7 +50,7 @@ function ProjectCard({ summary }: { summary: ProjectSummary }): ReactNode {
   const latest = runs[0];
   return (
     <div className="card project-card">
-      <h2><a href={`#/projects/${encodeURIComponent(project.project_id)}`}>{project.name}</a></h2>
+      <h2><a href={`#/p/${encodeURIComponent(project.project_id)}`}>{project.name}</a></h2>
       <p className="desc">{project.description === "" ? "説明は未設定です" : project.description}</p>
       <div className="meta-list">
         <span>元文書: {project.documents.join(", ") || "—"}</span>

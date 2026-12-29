@@ -1,0 +1,12 @@
+ts	phase	decision	why	evidence	result
+2026-12-28T12:51:36Z	frame	ベースライン確保: typecheck・build・acceptance-web 28/28 を変更前に確認	変更前値をゲートとして残すため	bun run typecheck; bun run build:web; WEB_BASE=http://localhost:4399 node scripts/acceptance-web.mjs	green
+2026-12-28T12:51:36Z	frame	スコープをユーザー確定: スタックは現状維持(React+bun build)、対象は再設計書のPhase 1〜3	「シンプルなSPA」依頼と技術スタック案の依存大量導入が相反するため、判断を人間に確認	このセッションの質問応答	確定
+2026-12-28T12:51:36Z	design	情報設計: ルートを6から4+詳細2に削減。サイドバー=プロジェクトツリー、左ペイン=対話・レビュー・Findings、右ペイン=成果物タブ	画面の散逸が複雑さの根源。再設計書のWorkspace構成に従う	web/ui/router.ts, web/ui/layout.tsx, web/ui/pages/workspace.tsx	実装完了
+2026-12-28T12:51:36Z	design	バックエンドは無変更。FindingsはIssueをクライアント側でrun紐付けフィルタ、修正ボタンは自然言語の下書きをチャット入力へ投入	APIと状態機械を壊さずにPhase 2〜3の体験を実現するため	web/ui/pages/workspace-findings.tsx:29 belongsToRun, workspace.tsx fixDraftOf	実装完了
+2026-12-28T12:51:36Z	verify	ブラウザ検証18項目 green: リダイレクト・ツリー・Findings 11件・下書き投入・タブ・設定・ページエラー0	UIは実ブラウザの操作とスクリーンショットが証拠	scripts/verify-workspace-ui.mjs, /tmp/opencode/uiverify/shots/	18/18 ok
+2026-12-28T12:51:36Z	verify-fix	旧形式URL (#/runs, #/projects) が表示上は解決してもURLが残る問題発見後、replaceStateで正規化	検証スクリプトのURL一致チェックが失敗したため。リロードや共有で正しく動くように	web/ui/router.ts canonicalizeHash	修正後 ok
+2026-12-28T12:51:36Z	verify	acceptance-web 再実行 28/28。バックエンド無変更の主張を再確認	回帰がないことの証明	WEB_BASE=http://localhost:4399 node scripts/acceptance-web.mjs	28/28
+2026-12-28T13:04:40Z	review-fix	独立レビュー指摘1・2を修正: 手動作成Issueは現前Runをrun_idで送りサーバーが検証して採用、作成後はフィードバック表示、解決済みも表示トグル追加	作成Issueがどのワークスペースにも出ず、解決済み履歴がUIから消える問題	web/server.ts newManualIssue, components.tsx CreateIssueDialog, workspace-findings.tsx showResolved	修正済み・検証待ち
+2026-12-28T13:04:40Z	review-fix	指摘5・6・10〜14を修正: Run切替でチャット下書きリセット(key)、FAILEDではFindings非表示、デッドコード削除、dividersキー操作、Version確定時のリスト即時更新、検証スクリプトの同義語チェック差し替え	レビューのminor指摘	workspace.tsx, app.tsx, states.ts, styles.css, verify-workspace-ui.ts	修正済み・検証待ち
+2026-12-28T13:04:40Z	trail-correction	過去行の補正: タイムスタンプは全行一括記録のため順序情報なし、verifyスクリプトは.mjsではなく.ts、findings 11件は実行出力の値でbelongsToRun参照は39行	トレーシングの真実性を保つため追記	.audit/simple-spa-workspace.tsv	補正済み
+2026-12-28T13:04:40Z	trail-decision	受け入れたトレードオフ: 全体Issue一覧(フィルタ付き)と#/issues_deep_linkは廃止、Workspacesの解決済みトグルで代替。孤児RunのChangeSetは直接リンクのみ	シンプルさとの両立。再設計書はWorkspace内完結を推奨	workspace-findings.tsx, router.ts LEGACY_REDIRECTS	open(ユーザー判断可)

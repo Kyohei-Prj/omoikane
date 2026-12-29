@@ -46,19 +46,6 @@ export const STAGE_ARTIFACTS: Partial<Record<PipelineState, string[]>> = {
   COMPLETED: ["report"],
 };
 
-export const ARTIFACT_LINKS: { manifestKey: string; serveKey: string; label: string }[] = [
-  { manifestKey: "rules", serveKey: "rules", label: "業務ルール" },
-  { manifestKey: "cqs", serveKey: "cqs", label: "業務上の質問" },
-  { manifestKey: "glossary", serveKey: "glossary", label: "用語" },
-  { manifestKey: "assertions", serveKey: "assertions", label: "公理の根拠" },
-  { manifestKey: "ontology_ttl", serveKey: "ttl", label: "オントロジー (TTL)" },
-  { manifestKey: "queries", serveKey: "queries", label: "質問への回答方法" },
-  { manifestKey: "validation", serveKey: "validation", label: "検証結果" },
-  { manifestKey: "fidelity", serveKey: "fidelity", label: "忠実性監査" },
-];
-
-export const REPORT_LINK = { manifestKey: "report", serveKey: "report", label: "レポート" };
-
 export const CATEGORY_LABELS: Record<string, string> = {
   MISSING_KNOWLEDGE: "知識の不足",
   INCORRECT_KNOWLEDGE: "知識の内容違い",

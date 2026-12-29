@@ -41,7 +41,7 @@ export function NewProjectPage(): ReactNode {
             setError(null);
             try {
               const created = await submitProject(state);
-              window.location.hash = `#/projects/${encodeURIComponent(created.projectId)}`;
+              window.location.hash = `#/p/${encodeURIComponent(created.projectId)}`;
             } catch (submitError) {
               setError(errorText(submitError));
             } finally {

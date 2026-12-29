@@ -1161,7 +1161,8 @@ function newManualIssue(project: Project, body: Record<string, unknown>): Issue 
   const issueId = allocateUserIssueId(PROJECTS_DIR, project.project_id);
   const now = new Date().toISOString();
   const citation = boundedText(body, "citation", 1000, false);
-  const runId = project.run_ids.at(-1) ?? null;
+  const requested = typeof body.run_id === "string" ? body.run_id : "";
+  const runId = project.run_ids.includes(requested) ? requested : project.run_ids.at(-1) ?? null;
   const documentName = project.documents.length === 1 ? project.documents[0] ?? "" : "";
   return {
     issue_id: issueId,

@@ -12,62 +12,6 @@ export interface ChangeSetWithFiles extends ChangeSetDetail {
   files: Record<string, { before: string; after: string }>;
 }
 
-export function ChangeSetsPage(): ReactNode {
-  const { data, error, loading } = useFetch(() => api.listChangeSets(), 10000);
-  const versions = useFetch(() => api.listAllVersions(), 10000);
-  if (loading && data === null) return <p className="hint">読み込み中…</p>;
-  if (error !== null && data === null) return <ErrorNote message={error} />;
-  return (
-    <>
-      <header className="page-head">
-        <div>
-          <h1>変更・バージョン</h1>
-          <p className="subtitle">AI修正案の記録と、確定済みVersionの比較・復元</p>
-        </div>
-      </header>
-      {(data ?? []).length === 0
-        ? <div className="empty">変更記録はありません。Runのチャットで修正提案を作り、適用または却下すると記録されます。</div>
-        : (
-          <table className="data">
-            <thead><tr><th>ChangeSet</th><th>タイトル</th><th>状態</th><th>検証</th><th>プロジェクト</th><th>作成</th></tr></thead>
-            <tbody>
-              {(data ?? []).map(({ changeSet, projectName }) => (
-                <tr key={changeSet.change_set_id}>
-                  <td><a href={`#/changes/${encodeURIComponent(changeSet.change_set_id)}`}>{changeSet.change_set_id}</a></td>
-                  <td>{changeSet.title}</td>
-                  <td><ChangeSetStatusBadge status={changeSet.status} /></td>
-                  <td><ValidationMark validation={changeSet.validation} /></td>
-                  <td>{projectName}</td>
-                  <td>{formatDateTime(changeSet.created_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      <h2 style={{ fontSize: 15, marginTop: 24 }}>Version</h2>
-      {versions.error !== null && <ErrorNote message={versions.error} />}
-      {(versions.data ?? []).length === 0
-        ? <p className="hint">確定済みバージョンはありません。プロジェクト画面から検証passedのRunを確定できます。</p>
-        : (
-          <table className="data">
-            <thead><tr><th>Version</th><th>プロジェクト</th><th>由来</th><th>検証</th><th>作成</th></tr></thead>
-            <tbody>
-              {(versions.data ?? []).map(({ version, projectName }) => (
-                <tr key={`${version.project_id}/${version.version_id}`}>
-                  <td><a href={`#/versions/${encodeURIComponent(version.version_id)}`}>{version.version_id}</a></td>
-                  <td><a href={`#/projects/${encodeURIComponent(version.project_id)}`}>{projectName}</a></td>
-                  <td>{version.created_from === "version" ? `${version.source_version_id} から復元` : `Run ${version.run_id}`}</td>
-                  <td><ValidationMark validation={version.validation} /></td>
-                  <td>{formatDateTime(version.created_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-    </>
-  );
-}
-
 export function ChangeSetPage({ changeSetId }: { changeSetId: string }): ReactNode {
   const { data, error, loading, reload } = useFetch(() => loadDetailWithFiles(changeSetId));
   if (loading && data === null) return <p className="hint">読み込み中…</p>;
@@ -105,8 +49,8 @@ function ChangeSetBody({ detail, onIssuesChanged }: { detail: ChangeSetWithFiles
       </header>
       <div className="card" style={{ marginBottom: 16 }}>
         <div className="meta-list">
-          <span>プロジェクト: {changeSet.project_id === "" ? "（プロジェクト未所属のRun）" : <a href={`#/projects/${encodeURIComponent(changeSet.project_id)}`}>{projectName}</a>}</span>
-          <span>Run: <a href={`#/runs/${encodeURIComponent(changeSet.run_id)}`}>{changeSet.run_id}</a></span>
+          <span>プロジェクト: {changeSet.project_id === "" ? "（プロジェクト未所属のRun）" : <a href={`#/p/${encodeURIComponent(changeSet.project_id)}`}>{projectName}</a>}</span>
+          <span>Run: <a href={`#/r/${encodeURIComponent(changeSet.run_id)}`}>{changeSet.run_id}</a></span>
           <span>提案: {changeSet.proposal_id}</span>
           <span>影響: {changeSet.affected.map((target) => AFFECTED_LABELS[target] ?? target).join(", ") || "—"}</span>
           <span>検証: <ValidationMark validation={changeSet.validation} /></span>
