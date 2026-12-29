@@ -94,12 +94,24 @@ class RunMachine:
             return
         self._route_validation_failure()
 
+    def design_failed(self, failure_id: str = None) -> None:
+        self._guard_progress()
+        self._require_state(PipelineState.DESIGNING_ONTOLOGY)
+        if self._record_repeat_failure(failure_id):
+            self._set_state(PipelineState.NEEDS_REVIEW)
+            return
+        self._route_design_failure()
+
     def repair_complete(self) -> None:
         self._guard_progress()
         self._require_state(PipelineState.REPAIRING)
         self._increment_matching_attempts()
+        context = self.manifest["retry"].get("context")
         self.manifest["retry"]["context"] = None
-        self._set_state(PipelineState.VALIDATING)
+        self._set_state(self._post_repair_state(context))
+
+    def _post_repair_state(self, context: str | None) -> PipelineState:
+        return PipelineState.GENERATING_SPARQL if context == "design" else PipelineState.VALIDATING
 
     def audit_failed(self, finding_id: str = None) -> None:
         self._guard_progress()
@@ -146,6 +158,12 @@ class RunMachine:
             self._set_state(PipelineState.NEEDS_REVIEW)
             return
         self._enter_repairing("validation")
+
+    def _route_design_failure(self) -> None:
+        if self._attempts() >= self._max_attempts():
+            self._set_state(PipelineState.NEEDS_REVIEW)
+            return
+        self._enter_repairing("design")
 
     def _route_audit_failure(self) -> None:
         if self._audit_attempts() >= self._max_audit_attempts():

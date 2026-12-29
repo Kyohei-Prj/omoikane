@@ -2,12 +2,13 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSyn
 import { basename, extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { appendEvent, loadManifest, mustRunPython, recordArtifacts, reportAll, runValidationIteration, transition } from "./gates.js";
+import { designGateFailureOf, parseProvenanceGateFailures, routeDesignGateFailure } from "./design-repair.js";
 import { applyRevisionCommand, chatCommand } from "./chat.js";
 import { createLlamaRuntime, makeRunAgent, preflightModel, type AgentHandle } from "./session.js";
 import { bulkApproveUnspecified, runReviewGate } from "./review.js";
-import { EscalationError, firstFailureId, hasInfraFailure, isEscalatingFailure, lastNumberedDir, numberedDirCount, parseFailuresFile, repairRound, runDiagnosis, writeNeedsReview, type ParsedFailure } from "./repair.js";
+import { EscalationError, firstFailureId, hasInfraFailure, isEscalatingFailure, lastNumberedDir, numberedDirCount, parseFailuresFile, parseFailuresValue, repairRound, runDiagnosis, writeNeedsReview, type ParsedFailure } from "./repair.js";
 import { stageDefFor, runLlmStage } from "./stages.js";
-import { CLI_DEFAULTS, parseManifest, parsePipelineState, parseRunId, THINKING_LEVELS, type CliOpts, type Manifest, type PipelineCtx, type RunId, type ThinkingLevel } from "./types.js";
+import { CLI_DEFAULTS, parseManifest, parsePipelineState, parseRunId, THINKING_LEVELS, type CliOpts, type Manifest, type PipelineCtx, type RunId, type StageDef, type ThinkingLevel } from "./types.js";
 
 const USAGE = `Usage:
   bun run cli/main.ts run <document> [--run-id ID] [--runs-dir workspace/runs] [--base-url URL] [--model ID] [--context-window N] [--thinking LEVEL] [--timeout-ms N] [--proxy-approve] [--stop-after STATE]
@@ -199,6 +200,23 @@ async function runRegistryStage(ctx: PipelineCtx, state: Manifest["status"]): Pr
   await recordArtifacts(ctx, def.artifacts);
 }
 
+async function handleDesigning(ctx: PipelineCtx): Promise<number | null> {
+  const def = stageDefFor("DESIGNING_ONTOLOGY");
+  try {
+    await runLlmStage(ctx, def);
+  } catch (error) {
+    const gate = designGateFailureOf(error, "scripts/check_provenance.py");
+    if (gate === null) throw error;
+    const failures = parseProvenanceGateFailures(gate.message);
+    if (failures.length === 0) throw error;
+    await routeDesignGateFailure(ctx, failures);
+    return null;
+  }
+  await transition(ctx, "stage_complete");
+  await recordArtifacts(ctx, def.artifacts);
+  return null;
+}
+
 async function handleValidating(ctx: PipelineCtx): Promise<number | null> {
   const run = await runValidationIteration(ctx);
   if (run.passed) {
@@ -286,10 +304,9 @@ async function escalateAudit(ctx: PipelineCtx, failures: ParsedFailure[], firstI
 }
 
 async function handleRepairing(ctx: PipelineCtx, manifest: Manifest): Promise<number | null> {
-  const roundDir = manifest.retry.context === "audit"
-    ? lastNumberedDir(join(ctx.runDir, "fidelity"), "repair")
-    : lastNumberedDir(join(ctx.runDir, "validation"), "iteration");
+  const roundDir = repairRoundDir(ctx, manifest);
   if (!roundDir) throw new Error("REPAIRING without a failures round directory");
+  const wasDesign = manifest.retry.context === "design";
   const failures = parseFailuresFile(ctx, relative(ctx.runDir, join(roundDir, "failures.json")));
   try {
     await repairRound(ctx, failures, roundDir);
@@ -301,11 +318,20 @@ async function handleRepairing(ctx: PipelineCtx, manifest: Manifest): Promise<nu
     return 4;
   }
   await transition(ctx, "repair_complete");
+  if (wasDesign) await recordArtifacts(ctx, stageDefFor("DESIGNING_ONTOLOGY").artifacts);
   return null;
 }
 
 function assertNever(value: never): never {
   throw new Error(`unhandled pipeline state: ${String(value)}`);
+}
+
+function repairRoundDir(ctx: PipelineCtx, manifest: Manifest): string | null {
+  switch (manifest.retry.context) {
+    case "audit": return lastNumberedDir(join(ctx.runDir, "fidelity"), "repair");
+    case "design": return lastNumberedDir(join(ctx.runDir, "validation"), "design-repair");
+    default: return lastNumberedDir(join(ctx.runDir, "validation"), "iteration");
+  }
 }
 
 async function dispatchState(ctx: PipelineCtx, manifest: Manifest): Promise<number | null> {
@@ -314,8 +340,8 @@ async function dispatchState(ctx: PipelineCtx, manifest: Manifest): Promise<numb
     case "EXTRACTING_RULES":
     case "GENERATING_CQ":
     case "DEFINING_TERMS":
-    case "DESIGNING_ONTOLOGY":
     case "GENERATING_SPARQL": await runRegistryStage(ctx, manifest.status); return null;
+    case "DESIGNING_ONTOLOGY": return handleDesigning(ctx);
     case "AWAITING_APPROVAL": return (await runReviewGate(ctx)) === "paused" ? 3 : null;
     case "VALIDATING": return handleValidating(ctx);
     case "REPAIRING": return handleRepairing(ctx, manifest);

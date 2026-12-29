@@ -50,7 +50,7 @@
         "context": {
           "description": "REPAIRING への遷移元。repair_complete が加算するカウンターをここで決定する",
           "type": ["string", "null"],
-          "enum": ["validation", "audit", null]
+          "enum": ["validation", "audit", "design", null]
         }
       }
     },

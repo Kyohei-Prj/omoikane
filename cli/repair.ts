@@ -1,6 +1,6 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { appendEvent, mustRunPython, readRunJson, readRunText, runPath, schemaGate, writeRunJson } from "./gates.js";
+import { appendEvent, mustRunPython, readRunJson, readRunJsonOrNull, readRunText, runPath, schemaGate, writeRunJson } from "./gates.js";
 import { minimalRepairContractText } from "./session.js";
 import { persistAndGate, repairStageDef, runAgentStage } from "./stages.js";
 import { asRecord, type JsonRecord, type PipelineCtx } from "./types.js";
@@ -121,7 +121,7 @@ function repairPacket(ctx: PipelineCtx, failures: ParsedFailure[]): Record<strin
     glossary: readRunJson(ctx, "terminology/glossary.json"),
     assertions: readRunJson(ctx, "ontology/assertions.json"),
     ttl: readRunText(ctx, "ontology/ontology.ttl"),
-    queries: readRunJson(ctx, "sparql/queries.json"),
+    queries: readRunJsonOrNull(ctx, "sparql/queries.json"),
     source_text: readRunText(ctx, "source-normalized.txt"),
   };
 }

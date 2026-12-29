@@ -251,3 +251,41 @@ def test_failure_counts_round_trip(tmp_path):
     machine.save(tmp_path / "manifest.json")
     reloaded = load_manifest(tmp_path / "manifest.json")
     assert reloaded["retry"]["failures"] == {"FAIL-001": 1}
+
+
+def reach_designing(machine):
+    run_until_approval(machine)
+    machine.approve()
+    while machine.manifest["status"] != "DESIGNING_ONTOLOGY":
+        machine.stage_complete()
+
+
+def test_design_gate_failure_routes_to_design_repair():
+    machine = new_machine()
+    reach_designing(machine)
+    machine.design_failed("DFG-01-AX-0004")
+    assert (machine.manifest["status"], machine.manifest["retry"]["context"]) == ("REPAIRING", "design")
+
+
+def test_design_repair_returns_to_sparql_generation():
+    machine = new_machine()
+    reach_designing(machine)
+    machine.design_failed("DFG-01-AX-0004")
+    machine.repair_complete()
+    retry = machine.manifest["retry"]
+    assert (machine.manifest["status"], retry["context"], retry["attempts"]) == ("GENERATING_SPARQL", None, 1)
+
+
+def test_design_failure_at_max_attempts_needs_review():
+    machine = new_machine()
+    reach_designing(machine)
+    machine.manifest["retry"]["attempts"] = machine.manifest["retry"]["max_attempts"]
+    machine.design_failed("DFG-01-AX-0004")
+    assert machine.manifest["status"] == "NEEDS_REVIEW"
+
+
+def test_design_failed_rejected_outside_designing():
+    machine = new_machine()
+    reach_validating(machine)
+    with pytest.raises(InvalidTransitionError):
+        machine.design_failed()

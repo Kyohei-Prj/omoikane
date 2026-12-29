@@ -4,7 +4,7 @@ import { appendEvent, mustRunPython, parseReplyObject, readRunJson, readRunText,
 import { asRecord, type JsonRecord, type PipelineCtx, type PipelineState, type StageDef } from "./types.js";
 
 export class AttemptError extends Error {
-  constructor(message: string, readonly raw: string) {
+  constructor(message: string, readonly raw: string, readonly cause?: unknown) {
     super(message);
   }
 }
@@ -34,7 +34,7 @@ async function attemptStage(ctx: PipelineCtx, call: AgentStageCall, userText: st
     await call.perform(reply);
     return { reply, raw };
   } catch (error) {
-    throw new AttemptError(errorMessage(error), raw);
+    throw new AttemptError(errorMessage(error), raw, error);
   }
 }
 

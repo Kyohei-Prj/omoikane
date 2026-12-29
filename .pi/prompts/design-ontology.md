@@ -54,6 +54,7 @@ TTL 注釈は従来どおり 3要素（注釈対象の三重項）で付ける�
 
 - `derived_from` に置けるのは、インラインされた `rules` の `rule_id`（`BR-NNN`）・`cqs` の `cq_id`（`CQ-NNN`）・インラインされた `glossary` の正確な `term` 文字列のみ。空配列は許可（設計判断の公理）。
 - `BUSINESS_EVIDENCE` の根拠: Backingルール（根拠となる業務ルール）の `evidence_id`（例 `EV-001`）を再利用し、`citation` にはそのルールの `statement`（インライン済み）の忠実な引用・抜粋を入れる。checker は `evidence_id` がルールの `evidence_ids` に実在することを検査する。
+- `BUSINESS_EVIDENCE` の `citation` にレビュー解決（`resolution`）、解釈の注記、括弧書きの解説を付加してはならない。checker は `citation` が原文または裏付けルール `statement` の部分列であることを要求する。曖昧性の裁定を反映したい場合は、裁定の内容を `ONTOLOGY_DESIGN` 根拠の `citation` に書き、`derived_from` に反映した `rule_id` を残す。
 - その他の種類の根拠: `evidence_id` は返答内で一意かつルールの `EV-NNN` と衝突しないこと（`EV-1NN` 以降の形式を用いる）。`citation` は非空とし、インラインされた CQ・用語・設計根拠を引用する。
 - TTL は prefix ブロック（`ex:` / `owl:` / `rdf:` / `rdfs:` / `prov:`）から始めなければならない。
 - `ex:` の base URI はリポジトリの Shape テンプレート（`ontology/shapes.ttl` の `@prefix ex: <https://example.org/onto#>`）と一致させなければならない（`<https://example.org/onto#>`）。Shape はリポジトリ共通テンプレートであり、オントロジー側が逸脱してはならない（SHACL 検証が namespace 不一致で全注釈違反になる）。

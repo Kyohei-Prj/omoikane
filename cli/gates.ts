@@ -25,6 +25,10 @@ export function readRunJson(ctx: PipelineCtx, rel: string): unknown {
   return JSON.parse(readRunText(ctx, rel)) as unknown;
 }
 
+export function readRunJsonOrNull(ctx: PipelineCtx, rel: string): unknown {
+  return existsSync(runPath(ctx, rel)) ? readRunJson(ctx, rel) : null;
+}
+
 export function writeRunText(ctx: PipelineCtx, rel: string, text: string): void {
   mkdirSync(dirname(runPath(ctx, rel)), { recursive: true });
   writeFileSync(runPath(ctx, rel), text, "utf-8");
@@ -63,9 +67,18 @@ function finishPython(ctx: PipelineCtx, chunks: { out: string[]; err: string[] }
   return result;
 }
 
+export class GateError extends Error {
+  readonly script: string;
+
+  constructor(script: string, message: string) {
+    super(message);
+    this.script = script;
+  }
+}
+
 export async function mustRunPython(ctx: PipelineCtx, scriptRel: string, args: string[], logName: string): Promise<PythonResult> {
   const result = await runPython(ctx, scriptRel, args, logName);
-  if (result.exitCode !== 0) throw new Error(`${scriptRel} failed (${result.exitCode}): ${result.stderr.trim() || result.stdout.trim()}`);
+  if (result.exitCode !== 0) throw new GateError(scriptRel, `${scriptRel} failed (${result.exitCode}): ${result.stderr.trim() || result.stdout.trim()}`);
   return result;
 }
 

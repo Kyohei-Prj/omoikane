@@ -8,7 +8,7 @@ from state.manifest import load_manifest, new_manifest, save_manifest
 from state.state_machine import RunMachine
 
 _USAGE = ("usage: uv run python scripts/state/transition.py <verb> <run_dir> [args] "
-          "verbs: init|stage_complete|approve|validation_failed|audit_failed|"
+          "verbs: init|stage_complete|approve|validation_failed|design_failed|audit_failed|"
           "repair_complete|needs_review|fail|record-artifact|show")
 
 
@@ -75,7 +75,7 @@ def _apply_simple(machine: RunMachine, verb: str) -> dict:
 def _apply(machine: RunMachine, verb: str, args: list) -> dict:
     if verb == "fail":
         return _apply_fail(machine, args)
-    if verb in ("validation_failed", "audit_failed"):
+    if verb in ("validation_failed", "audit_failed", "design_failed"):
         return _apply_id(machine, verb, args)
     return _apply_simple(machine, verb)
 
@@ -112,7 +112,7 @@ def _run(argv: list) -> dict:
         return _init(run_dir)
     if verb == "show":
         return _load(run_dir)
-    if verb not in ("stage_complete", "approve", "validation_failed", "audit_failed",
+    if verb not in ("stage_complete", "approve", "validation_failed", "design_failed", "audit_failed",
                     "repair_complete", "needs_review", "fail", "record-artifact"):
         raise ValueError(_USAGE)
     _backup(run_dir, verb)
