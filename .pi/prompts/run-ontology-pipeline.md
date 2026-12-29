@@ -1,11 +1,16 @@
+---
+description: 業務文書でオントロジー作成フローを live 実行する
+argument-hint: "<document> [run_id]"
+---
+
 Orchestrator エントリポイント：業務文書でオントロジー作成フローを live 実行する（pipeline-orchestration skill に準拠）
 
 あなたは Orchestrator です。ユーザー指定の業務文書に対してオントロジーパイプラインを live 実行します。
 
 ## 入力
 
-- 文書パス（TXT / DOCX / PDF / Markdown）— ユーザー指定。Markdown はプレーンテキストとして扱う（TXT と同じ経路）
-- run_id — ユーザー指定優先。既定 `RUN-YYYYMMDD-NNN`
+- 文書パス（TXT / DOCX / PDF / Markdown）— 第1引数 `$1`。Markdown はプレーンテキストとして扱う（TXT と同じ経路）。空なら文書を聞いてから開始する
+- run_id — 第2引数 `$2`。空なら `RUN-YYYYMMDD-NNN`（当日日付＋連番）を採番する
 
 ## 実行
 

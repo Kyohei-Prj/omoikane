@@ -64,7 +64,7 @@ fidelity-auditor が原文とオントロジーを照合し、ズレを findings
 uv sync
 ```
 
-このディレクトリで pi を起動し、`.pi/prompts/run-ontology-pipeline.md` の手順どおり業務文書を渡して実行します。run id（`RUN-YYYYMMDD-NNN` 形式）が採番され、成果物が `workspace/runs/<run_id>/` に出力されます。レビュー承認の工程では pi が判断質問を提示して待機します。機械的な検証だけなら `uv run pytest tests/test_pipeline.py` で足ります。
+このディレクトリで pi を起動し、`/run-ontology-pipeline <document> [run_id]` を実行します。document は TXT / DOCX / PDF / Markdown のパスです。run_id を省略すると `RUN-YYYYMMDD-NNN` 形式で採番され、成果物が `workspace/runs/<run_id>/` に出力されます。レビュー承認の工程では pi が判断質問を提示して待機します。機械的な検証だけなら `uv run pytest tests/test_pipeline.py` で足ります。
 
 ## ユーザーストーリー
 
