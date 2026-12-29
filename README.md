@@ -8,10 +8,13 @@
 
 ```text
 文書取込 → ルール抽出 → レビュー選別（人間承認） → CQ生成 → 用語定義
-  → オントロジー設計 → SPARQL生成 → 検証（SHACL / SPARQL / 出典）
+  → オントロジー設計 → 忠実性監査（失敗時: 修復 → 再監査。通過時: オントロジー確定）
+  → SPARQL生成 → 検証（SHACL / SPARQL / 出典）
   → 失敗時: 診断 → 原因別ルーティング → 最小パッチ修復 → 再検証
-  → 忠実性監査 → レポート生成
+  → レポート生成
 ```
+
+オントロジーの意味的確定（監査通過・`ontology_freeze` 記録）をクエリ生成の前提にします。監査修復がクエリを壊れる前に公理を確定させるため、SPARQL生成は監査通過後のみ実行されます。
 
 状態は13状態機械で管理し、`workspace/runs/<run_id>/manifest.json` に永続化します。状態変更の入口は `scripts/state/transition.py` ただ1つです。
 
@@ -27,9 +30,9 @@
 | CQ生成（GENERATING_CQ） | cq-designer | `cqs/cqs.json` | cq.schema.json、`check_references.py` |
 | 用語定義（DEFINING_TERMS） | ontology-engineer | `terminology/glossary.json` | glossary.schema.json、`check_references.py` |
 | オントロジー設計（DESIGNING_ONTOLOGY） | ontology-engineer | `ontology/assertions.json`、`ontology/ontology.ttl` | axiom.schema.json、`check_provenance.py`、`parse_turtle.py` |
+| 忠実性監査（AUDITING_FIDELITY） | fidelity-auditor | `fidelity/fidelity.json`（通過時 manifest に `ontology_freeze`） | fidelity.schema.json |
 | SPARQL生成（GENERATING_SPARQL） | query-engineer | `sparql/*.rq`、`sparql/queries.json` | `parse_turtle.py`、`check_sparql.py` |
 | 検証（VALIDATING） | Python | `validation/iteration-NN/` | 下記「検証と修復」 |
-| 忠実性監査（AUDITING_FIDELITY） | fidelity-auditor | `fidelity/fidelity.json` | fidelity.schema.json |
 | レポート（COMPLETED） | Python（`generate_report.py`、`fingerprint.py`） | `report/report.md` | モデル fingerprint の記録 |
 
 Orchestrator の手順全体は `.pi/skills/pipeline-orchestration/SKILL.md` に定義しています。
@@ -44,14 +47,15 @@ Orchestrator の手順全体は `.pi/skills/pipeline-orchestration/SKILL.md` に
 
 - 公理と TTL の問題: `upsert_axioms`、`remove_axiom_ids`、任意の `ttl` からなる最小パッチを `apply_repair.py` で適用します。schema 検証は適用内で行われます
 - ルール、CQ、用語集、SPARQL の問題: 返答形式は成果物全体ですが、変更は診断された対象に限定します（minimal-repair ポリシー）
-- 設計工程（DESIGNING_ONTOLOGY）の gate 失敗（`check_provenance.py` の citation 不一致など）は、gate 出力から failures を合成して `design_failed` 遷移（`retry.context = design`）で修復ループに入ります。修復 Rounds は `validation/design-repair-NN/` にあり、`repair_complete` 後は GENERATING_SPARQL へ戻ります。上限超過や同一 failure の反復は NEEDS_REVIEW に路由します
+- 設計工程（DESIGNING_ONTOLOGY）の gate 失敗（`check_provenance.py` の citation 不一致など）は、gate 出力から failures を合成して `design_failed` 遷移（`retry.context = design`）で修復ループに入ります。修復 Rounds は `validation/design-repair-NN/` にあり、`repair_complete` 後は AUDITING_FIDELITY へ戻ります。上限超過や同一 failure の反復は NEEDS_REVIEW に路由します
+- オントロジー確定（`ontology_freeze` 記録）後の検証失敗で公理変更を要する診断（ONTOLOGY_ISSUE / TERMINOLOGY_ISSUE）は、修復せず NEEDS_REVIEW へ路由します。凍結後の公理変更は設計監査の不足の信号です
 - 修復ラウンドの前後で5成果物 family のスナップショットを取り、`check_repair_diff.py` が差分を検査します。LOCAL と ENTITY の診断では、エントリ単位（rule_id、cq_id、term、query_id と対応する `.rq` ファイル）で診断対象以外の更新を拒否します
 
 修復の retry 上限は検証5回、監査2回です（manifest の `max_attempts` と `max_audit_attempts`）。診断が不可能な失敗（UNKNOWN、MULTIPLE_CAUSES、VALIDATION_INFRA_ISSUE など）または上限超過は `NEEDS_REVIEW` に遷移し、レポートを生成して停止します。
 
 ### 忠実性監査
 
-fidelity-auditor が原文とオントロジーを照合し、ズレを findings（FID-NNN）として `fidelity/fidelity.json` に記録します。`passed` が false の場合、`triage_fidelity.py` が findings を修復指示に変換して検証失敗と同じ修復経路に入ります。修復後は再監査し、過去の findings は `fidelity/round-NNN.json` として残します。
+fidelity-auditor が原文とオントロジーを照合し、ズレを findings（FID-NNN）として `fidelity/fidelity.json` に記録します。この監査は SPARQL生成の前に実行され、オントロジーの意味的確定を担います。`passed` が真の場合、manifest に `ontology_freeze` を記録して SPARQL生成へ進みます。`passed` が false の場合、`triage_fidelity.py` が findings を修復指示に変換して修復ループに入ります（修復後は再監査、SPARQL はまだ生成されていないためクエリ修復には波及しません）。過去の findings は `fidelity/round-NNN.json` として残します。
 
 ## 要件
 
@@ -97,7 +101,7 @@ docs/              設計文書
 ## テスト
 
 ```bash
-uv run pytest        # 201 件
+uv run pytest        # 202 件
 ```
 
 ## 読了後の参照

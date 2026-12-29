@@ -37,8 +37,8 @@
 
 ## 成果物の扱い
 
-エージェント自身はファイルを書かない。Orchestrator が返答を `fidelity/fidelity.json` として永続化し、`scripts/validate_artifact.py` と `schemas/fidelity.schema.json` で検証する。`passed` が真なら状態遷移は `COMPLETED` へ。
+エージェント自身はファイルを書かない。Orchestrator が返答を `fidelity/fidelity.json` として永続化し、`scripts/validate_artifact.py` と `schemas/fidelity.schema.json` で検証する。`passed` が真なら状態遷移は `GENERATING_SPARQL` へ（manifest に `ontology_freeze` を記録）。
 
-`passed` が偽の場合の監査修復ループ（Orchestrator が実施）: `scripts/triage_fidelity.py <run> <NN>` が findings を修復指示（`fidelity/repair-<NN>/failures.json`、`FIDELITY_VIOLATION`）へルーティング → 該当エージェントが `minimal-repair` に従い patch 単位で修正 → `check_repair_diff.py` の差分検査ゲート → `repair_complete()` → `VALIDATING` で再検証 → 再監査（fresh context）。停止条件: 監査修復上限（`retry.audit_attempts`・上限2回）、同一 `finding_id` の3回目反復、路由表にない kind（`human` 路由）。いずれも `NEEDS_REVIEW` に入り findings を添える。
+`passed` が偽の場合の監査修復ループ（Orchestrator が実施）: `scripts/triage_fidelity.py <run> <NN>` が findings を修復指示（`fidelity/repair-<NN>/failures.json`、`FIDELITY_VIOLATION`）へルーティング → 該当エージェントが `minimal-repair` に従い patch 単位で修正 → `check_repair_diff.py` の差分検査ゲート → `repair_complete()` → 再監査（fresh context。公理変更の構造検証は修復ゲートの parse_turtle / check_provenance / check_repair_diff が担う。SPARQL はまだ生成されていないため VALIDATING は経由しない）。停止条件: 監査修復上限（`retry.audit_attempts`・上限2回）、同一 `finding_id` の3回目反復、路由表にない kind（`human` 路由）。いずれも `NEEDS_REVIEW` に入り findings を添える。`passed` が真の場合、Orchestrator は manifest に `ontology_freeze` を記録してオントロジーの意味的確定（FROZEN）とし、SPARQL 生成へ進む。
 
 監査人自身の責務は検出と報告であり、修復はしない。

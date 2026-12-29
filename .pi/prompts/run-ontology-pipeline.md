@@ -18,7 +18,7 @@ Orchestrator エントリポイント：業務文書でオントロジー作成�
 
 1. Run 初期化（ディレクトリ一式＋manifest＋初回バックアップ）
 2. 取り込み（extract_docx / extract_pdf → normalize_text → source-normalized.txt）
-3. 段階ループ：rule-analyst →（Review Triage：`review_triage.py` で確認項目を選別 → 人間ゲート：`approve()`＋`review/review.json` への裁定記録）→ cq-designer → ontology-engineer（用語）→ ontology-engineer（オントロジー設計＋provenance ゲート）→ query-engineer（`knowledge_scope` でABox CQを除外＋parse_turtle / check_sparql ゲート）→ 検証（validate_shacl / execute_sparql → `collect_validation.py` で統合。失敗時は analyze-errors で診断 → 原因別にルーティング → 最小パッチ修復 → `check_repair_diff.py` で差分検査）→ fidelity-auditor（fresh context。失敗時は `triage_fidelity.py` で修復指示へルーティング → 最小パッチ修復 → `check_repair_diff.py` 差分検査 → VALIDATING 再検証 → 再監査）
+3. 段階ループ：rule-analyst →（Review Triage：`review_triage.py` で確認項目を選別 → 人間ゲート：`approve()`＋`review/review.json` への裁定記録）→ cq-designer → ontology-engineer（用語）→ ontology-engineer（オントロジー設計＋provenance ゲート）→ fidelity-auditor（fresh context。失敗時は `triage_fidelity.py` で修復指示へルーティング → 最小パッチ修復 → `check_repair_diff.py` 差分検査 → 再監査。通過時は manifest に `ontology_freeze` を記録しオントロジーを確定）→ query-engineer（`knowledge_scope` でABox CQを除外＋parse_turtle / check_sparql ゲート。オントロジー確定後のみ起動）→ 検証（validate_shacl / execute_sparql → `collect_validation.py` で統合。失敗時は analyze-errors で診断 → 原因別にルーティング → 最小パッチ修復 → `check_repair_diff.py` で差分検査。凍結後の公理変更を要する診断は NEEDS_REVIEW へ）
 4. 報告（generate_report.py → fingerprint.py → report/report.md を指紋に含める）
 
 ヘッドレス実行時は pi を `--mode json` で起動し、イベントを `<run>/logs/pi-events.jsonl` に保存する。完了を待つ前に進捗を観測可能にする。

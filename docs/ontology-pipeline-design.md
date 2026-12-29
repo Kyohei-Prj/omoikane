@@ -16,7 +16,7 @@
 | 検証 | SHACL + SPARQL |
 | ユーザー確認 | 業務ルール確定時のみ |
 | 自動修正 | 最大5回 |
-| 最終監査 | Fidelity Audit |
+| 忠実性監査 | SPARQL生成の前に実行。通過時にオントロジーを確定（manifest `ontology_freeze`） |
 
 ### 処理フローの確定版
 
@@ -45,6 +45,13 @@
 [OWL/Turtle生成 + Axiom Provenance]
      |
      v
+[Fidelity Audit]
+     |
+     +---- 失敗 ---> [原因分析・修正（監査修復・最大2回）]
+     |                    |
+     +<-------------------+
+     |
+     v  通過: ontology_freeze（オントロジー意味的確定）
 [SPARQL生成]
      |
      v
@@ -57,11 +64,10 @@
      +<-------------------+
      |
      v
-[Fidelity Audit]
-     |
-     v
 [最終報告・成果物出力]
 ```
+
+オントロジーの意味的確定をクエリ生成の前提にする。SPARQLと期待結果アサーションは確定済みオントロジーに対してのみ生成するため、監査修復がクエリへ波及するカスケードを構造的に排除する。
 
 SHACLはRDFグラフの構造・制約検証を担当させ、SPARQLはCQへの回答可能性の検証を担当させる。SHACLだけでOWLの論理的整合性や意味的妥当性を証明する設計はしない。
 
@@ -321,18 +327,18 @@ ex:AX0001 a owl:Axiom ;
 | `AWAITING_APPROVAL` | ユーザー確認 | `GENERATING_CQ` |
 | `GENERATING_CQ` | CQ作成 | `DEFINING_TERMS` |
 | `DEFINING_TERMS` | 用語定義 | `DESIGNING_ONTOLOGY` |
-| `DESIGNING_ONTOLOGY` | OWL設計・生成 | `GENERATING_SPARQL` |
+| `DESIGNING_ONTOLOGY` | OWL設計・生成 | `AUDITING_FIDELITY` |
+| `AUDITING_FIDELITY` | 忠実性監査 | `GENERATING_SPARQL`（通過時 manifest に `ontology_freeze` を記録） または `REPAIRING` |
 | `GENERATING_SPARQL` | SPARQL作成 | `VALIDATING` |
-| `VALIDATING` | SHACL・SPARQL実行 | `AUDITING_FIDELITY` または `REPAIRING` |
-| `REPAIRING` | 失敗分析・修正 | `VALIDATING` |
-| `AUDITING_FIDELITY` | 忠実性監査 | `COMPLETED` または `REPAIRING` |
+| `VALIDATING` | SHACL・SPARQL実行 | `COMPLETED` または `REPAIRING` |
+| `REPAIRING` | 失敗分析・修正 | `context` 次第：validation なら `VALIDATING`、audit / design なら `AUDITING_FIDELITY` |
 | `COMPLETED` | 最終成果物確定 | 終了 |
 | `FAILED` | 回復不能な失敗 | 終了 |
 | `NEEDS_REVIEW` | 修正上限（検証・監査）の使い切りまたは路由不能な findings による人間レビューへのエスカレーション | 終了 |
 
 `AWAITING_APPROVAL` だけは、ユーザーから承認または修正指示が届くまで次に進まない。pi-subagentsの `contact_supervisor`（子→親の質問・判断要求）が、このHuman Gateの実現手段となる。
 
-状態遷移は13状態で機械的に管理する（`scripts/state/`）。振る舞いは次のとおり。`AWAITING_APPROVAL` には `approve` イベントのみ進行を許可し、**進行イベント（`stage_complete` 等の工程進行）は** `GateBlockedError` で拒否して状態を変えない。修正回数の attempts は0始まりとし、修正のたびに1増やす。attempts が5に達した後の検証失敗（6回目の失敗）では `REPAIRING` ではなく `NEEDS_REVIEW` に入る。監査失敗は `triage_fidelity.py` のルーティング経由で `REPAIRING` に入り、修復後は `VALIDATING` を経て `AUDITING_FIDELITY` へ戻る。監査修復は上限2回（`retry.audit_attempts`・検証修復とは別予算）で、上限到達または同一 `finding_id` の3回目反復で `NEEDS_REVIEW` に入る（監査所見を添える）。`FAILED` に入る経路は回復不能な失敗の明示的な報告のみであり、終端状態（`COMPLETED`・`FAILED`・`NEEDS_REVIEW`）からはいかなる遷移も許可しない。
+状態遷移は13状態で機械的に管理する（`scripts/state/`）。振る舞いは次のとおり。`AWAITING_APPROVAL` には `approve` イベントのみ進行を許可し、**進行イベント（`stage_complete` 等の工程進行）は** `GateBlockedError` で拒否して状態を変えない。修正回数の attempts は0始まりとし、修正のたびに1増やす。attempts が5に達した後の検証失敗（6回目の失敗）では `REPAIRING` ではなく `NEEDS_REVIEW` に入る。監査失敗は `triage_fidelity.py` のルーティング経由で `REPAIRING` に入り、修復後は `AUDITING_FIDELITY` へ直接戻る（SPARQL はまだ生成されていないため `VALIDATING` は経由しない。公理変更の構造検証は修復ゲートの parse_turtle / check_provenance / check_repair_diff が担う）。監査修復は上限2回（`retry.audit_attempts`・検証修復とは別予算）で、上限到達または同一 `finding_id` の3回目反復で `NEEDS_REVIEW` に入る（監査所見を添える）。監査通過時は manifest に `ontology_freeze` を記録してオントロジーの意味的確定（FROZEN）とし、SPARQL生成を解禁する。凍結後の検証失敗で公理変更を要する診断は修復せず `NEEDS_REVIEW` へ路由する。`FAILED` に入る経路は回復不能な失敗の明示的な報告のみであり、終端状態（`COMPLETED`・`FAILED`・`NEEDS_REVIEW`）からはいかなる遷移も許可しない。
 
 ### 5.2 実行状態ファイル
 
@@ -376,7 +382,7 @@ ex:AX0001 a owl:Axiom ;
 - 失敗原因を分析して成果物を修正した場合に1回加算。
 - 修正後に再検証。
 - 「上限5回」は検証修正ループに適用する。5回目の修正後も失敗なら `NEEDS_REVIEW` に入る（`FAILED` は回復不能な失敗を明示的に報告した場合のみ）。
-- 忠実性監査で失敗した場合も修復ループに入るが、予算は独立する。`retry.audit_attempts` は上限2回で、修復後は `VALIDATING` を経て再監査する。上限到達または同一 `finding_id` の3回目反復で `NEEDS_REVIEW` に入り、監査所見（findings）を添える。
+- 忠実性監査で失敗した場合も修復ループに入るが、予算は独立する。`retry.audit_attempts` は上限2回で、修復後は `AUDITING_FIDELITY` へ直接戻って再監査する（SPARQL はまだ生成されていないため `VALIDATING` は経由しない）。上限到達または同一 `finding_id` の3回目反復で `NEEDS_REVIEW` に入り、監査所見（findings）を添える。
 
 この区別により、初回実行を修正1回目と数えてしまう問題を防ぐ。
 
@@ -825,3 +831,13 @@ v1 方針「監査の自動修正ループなし」（Q1）を、監査修復ル
 3. **停止条件** — 監査修復上限2回（`retry.audit_attempts`・`retry.attempts` とは別予算）、同一 `finding_id` の3回目反復（`retry.failures`）、`human` 路由 → NEEDS_REVIEW。
 4. **スキーマ** — `fidelity.schema.json` の findings に `finding_id`（FID-NNN）と `affected_artifact`（必須）を追加。manifest の `retry` に `audit_attempts` / `max_audit_attempts` / `context` を追加。
 5. **不変条件** — 監査人は検出と報告のみ（独立性）。修復は §5 のプロトコル（minimal-repair・`check_repair_diff.py` ゲート・成果物全体の再生成禁止）に従う。NEEDS_REVIEW は人間裁定の escape hatch として残る。
+
+### 2026-12-29（Ontology-first 再順：外部実行観測レビューの反映）
+
+`docs/run-observation-report-2026-12-29.md` の観測（監査修復→公理変更→クエリ期待結果破壊→診断・修復→再監査の cascade が実効時間の59%）を受け、レビューのロードマップ Step 1 を反映した。要点:
+
+1. **工程順序の変更** — 忠実性監査を SPARQL生成の前に移動した。新しい主列：DESIGNING_ONTOLOGY → AUDITING_FIDELITY（↔ REPAIRING）→ GENERATING_SPARQL → VALIDATING（↔ REPAIRING）→ COMPLETED。監査修復中は SPARQL を生成しないため、公理変更がクエリへ波及する構造を排除する。
+2. **オントロジーの明示的確定** — 監査通過時に `stage_complete()` が manifest へ `ontology_freeze`（`frozen_at`）を記録し、GENERATING_SPARQL を解禁する（`schemas/manifest.schema.json` に追加）。
+3. **修復後の遷移先** — `repair_complete()` は `retry.context` に従う：validation なら VALIDATING、audit / design なら AUDITING_FIDELITY へ直接戻る。旧来は監査修復後に VALIDATING を経由していたが、SPARQL 未生成の順序では不要。公理変更の構造検証は修復ゲート（schema検証・parse_turtle・check_provenance・check_repair_diff）が担う。
+4. **凍結規則** — GENERATING_SPARQL 以降の検証失敗で公理変更を要する診断（ONTOLOGY_ISSUE / TERMINOLOGY_ISSUE）は修復せず NEEDS_REVIEW へ路由する（runbook §5 の運用規則。状態機械の変更なし）。
+5. **不変条件** — 13状態・attempts 予算・反復停止条件・GateBlockedError・終端状態のSemanticsは変更しない。状態は追加していない。
