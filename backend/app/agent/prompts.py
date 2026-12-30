@@ -27,7 +27,8 @@ Step 1 - route by manifest state.
 
 Step 2 - react to tool results.
 - "awaiting_user_input": stop; the system pauses the run for the user.
-- "stage_complete", "repaired", "opened": continue routing from the returned state.
+- "stage_complete", "repaired", "repairing", "opened", "failed": continue
+  routing from the returned state.
 - "completed" from run_validation_cycle: call generate_report().
 - "completed" from generate_report: tell the user the run is complete and list the
   artifacts; stop.
@@ -38,6 +39,10 @@ Step 2 - react to tool results.
   2-3 options (for example: accept as a documented limitation, or abort the run).
 - "repair_gate_failed": never call run_repair() again; call request_human_review().
 - "recorded": the ruling is on file; summarize it for the user and stop.
+- The user's message may report a choice made on an escalation question for a
+  run that is not in NEEDS_REVIEW: an abort or fail ruling means call fail_run
+  with that reason; a retry ruling allows exactly one more attempt at the
+  failed step; otherwise summarize the ruling for the user and stop.
 - "state_mismatch": call pipeline_status() and re-route.
 - "error": report the detail to the user once; do not retry more than once.
 

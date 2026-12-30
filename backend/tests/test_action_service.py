@@ -233,6 +233,7 @@ def _capture_resume_text(monkeypatch) -> list:
 
 def test_choice_on_a_pipeline_surface_records_the_decision(monkeypatch):
     run_id = f"RUN-TEST-{new_id()[:8]}"
+    _write_manifest(run_id, "NEEDS_REVIEW")
     thread_id, surface_id = _seed_choice(run_id)
     texts = _capture_resume_text(monkeypatch)
     asyncio.run(submit_action(thread_id, _choice_body(surface_id)))
@@ -241,6 +242,26 @@ def test_choice_on_a_pipeline_surface_records_the_decision(monkeypatch):
     assert decision == {"choice": "Accept limitation"}
     assert texts[0] == (f"Review decision recorded for {run_id}. "
                         "Call record_review_decision.")
+
+
+def test_choice_on_a_non_terminal_run_resumes_without_a_decision_file(monkeypatch):
+    run_id = f"RUN-TEST-{new_id()[:8]}"
+    _write_manifest(run_id, "REPAIRING")
+    thread_id, surface_id = _seed_choice(run_id)
+    texts = _capture_resume_text(monkeypatch)
+    asyncio.run(submit_action(thread_id, _choice_body(surface_id)))
+    assert not (settings.runs_dir / run_id / "review" /
+                "needs-review-decision.json").exists()
+    assert texts[0] == (f"The user chose: Accept limitation for {run_id}. "
+                        "Continue the runbook.")
+
+
+def _write_manifest(run_id: str, state: str) -> None:
+    run_dir = settings.runs_dir / run_id
+    (run_dir / "review").mkdir(parents=True)
+    manifest = new_manifest(run_id)
+    manifest["status"] = state
+    (run_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False))
 
 
 def test_choice_without_a_pipeline_run_keeps_the_plain_resume(monkeypatch):

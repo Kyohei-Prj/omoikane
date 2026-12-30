@@ -4,6 +4,7 @@ report publishing, the audit trail, and the stage-agent seam. No LLM is contacte
 import asyncio
 import itertools
 import json
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -12,6 +13,7 @@ from google.adk.tools.function_tool import FunctionTool
 
 from state.manifest import new_manifest
 
+from app.agent import tools as agent_tools
 from app.agent.factory import build_agent
 from app.agent.tools import make_audit, make_pipeline_tools
 from app.core.config import settings
@@ -232,6 +234,84 @@ def test_stage_agent_instruction_drops_the_frontmatter():
 def test_oversized_packet_is_rejected_before_any_llm_call():
     with pytest.raises(PacketTooLarge):
         asyncio.run(run_stage_agent("rule-analyst", "x" * (MAX_PACKET_CHARS + 1)))
+
+
+def test_generate_report_recovers_from_a_partial_publication(monkeypatch):
+    state = _state()
+    run_dir = build_run(settings.runs_dir, "COMPLETED", _run_id())
+    final = run_dir / "validation" / "final"
+    final.mkdir(parents=True)
+    (final / "validation.json").write_text('{"passed": true, "results": []}')
+    _record_events(monkeypatch)
+    asyncio.run(_tools(state)["open_run"](run_dir.name))
+    real_transition = agent_tools.transition
+
+    async def flaky(run_dir_, verb, *args, **kwargs):
+        if verb == "record-artifact" and args[0] == "ontology":
+            raise RuntimeError("transition record-artifact failed")
+        return await real_transition(run_dir_, verb, *args, **kwargs)
+
+    monkeypatch.setattr(agent_tools, "transition", flaky)
+    first = asyncio.run(_tools(state)["generate_report"]())
+    assert first["status"] == "error" and "record-artifact" in first["detail"]
+    monkeypatch.setattr(agent_tools, "transition", real_transition)
+    second = asyncio.run(_tools(state)["generate_report"]())
+    assert second["status"] == "completed"
+    assert [item["title"] for item in second["artifacts"]] == [
+        "Ontology (Turtle)", "Final validation report"]
+    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert set(manifest["artifacts"]) == {"report", "ontology", "validation"}
+
+
+def test_open_run_refuses_a_run_bound_to_another_conversation():
+    first, second = _state(), _state()
+    run_dir = build_run(settings.runs_dir, "VALIDATING", _run_id())
+    assert asyncio.run(_tools(first)["open_run"](run_dir.name))["status"] == "opened"
+    refused = asyncio.run(_tools(second)["open_run"](run_dir.name))
+    assert refused["status"] == "error" and "another conversation" in refused["detail"]
+
+
+def test_surface_guard_tolerates_duplicate_awaiting_surfaces():
+    state = _state()
+    run_dir = build_run(settings.runs_dir, "VALIDATING", _run_id())
+    asyncio.run(_tools(state)["open_run"](run_dir.name))
+    first = asyncio.run(_tools(state)["request_human_review"]("How?", ["A", "B"]))
+    _seed_duplicate_surface(state, run_dir.name)
+    again = asyncio.run(_tools(state)["request_human_review"]("How?", ["A", "B"]))
+    assert again["surface_id"] == first["surface_id"]
+
+
+def test_request_approval_contains_a_malformed_review():
+    state = _state()
+    run_dir = build_run(settings.runs_dir, "AWAITING_APPROVAL", _run_id())
+    malformed = {"items": [{"item_id": "RI-001", "rule_id": "BR-001",
+                            "status": "NEEDS_REVIEW", "summary": "s",
+                            "judgment_questions": [
+                                {"ambiguity_id": "../evil", "question": "q",
+                                 "interpretations": ["a"], "impact": "low"}]}]}
+    (run_dir / "review" / "review.json").write_text(json.dumps(malformed))
+    asyncio.run(_tools(state)["open_run"](run_dir.name))
+    result = asyncio.run(_tools(state)["request_approval"]())
+    assert result["status"] == "error" and "data path" in result["detail"]
+
+
+def test_record_review_decision_rejects_a_non_object_decision():
+    state = _state()
+    run_dir = _needs_review_run(_run_id())
+    (run_dir / "review" / "needs-review-decision.json").write_text('["not", "an object"]')
+    asyncio.run(_tools(state)["open_run"](run_dir.name))
+    result = asyncio.run(_tools(state)["record_review_decision"]())
+    assert result["status"] == "error" and "not an object" in result["detail"]
+
+
+def _seed_duplicate_surface(state: RunState, pipeline_run_id: str) -> None:
+    async def seed():
+        async with SessionLocal() as db:
+            db.add(A2uiSurface(id=f"dup_{uuid.uuid4().hex[:8]}", run_id=state.run_id,
+                               kind=SurfaceKind.CHOICE, question_id="q", question="How?",
+                               options=[], pipeline_run_id=pipeline_run_id, definition=[]))
+            await db.commit()
+    asyncio.run(seed())
 
 
 def _needs_review_run(run_id: str) -> Path:

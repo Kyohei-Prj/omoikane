@@ -16,7 +16,7 @@ from app.core.config import settings
 from app.db.database import SessionLocal
 from app.db.models import A2uiSurface, SurfaceKind, SurfaceStatus, Thread
 from app.pipeline import artifacts, repair, stage_agents, stage_runner, validation
-from app.pipeline.review import build_review_items
+from app.pipeline.review import ReviewError, build_review_items
 from app.pipeline.scripts import run_script, transition, write_atomic
 from app.pipeline.stages import STAGE_TABLE
 from app.protocols.agui.converter import AWAITING_STATUS, RunState
@@ -129,7 +129,11 @@ def make_request_approval(state: RunState):
         review, error = _load_json(run_dir / "review" / "review.json")
         if review is None:
             return {"status": "error", "detail": error}
-        return await _publish_review_surface(state, run_dir.name, build_review_items(review))
+        try:
+            items = build_review_items(review)
+        except (ReviewError, KeyError, TypeError) as exc:
+            return {"status": "error", "detail": str(exc)[:400]}
+        return await _publish_review_surface(state, run_dir.name, items)
     return request_approval
 
 
@@ -155,6 +159,8 @@ def make_record_review_decision(state: RunState):
         decision, error = _load_json(run_dir / "review" / "needs-review-decision.json")
         if decision is None:
             return {"status": "error", "detail": error or "no decision recorded"}
+        if not isinstance(decision, dict):
+            return {"status": "error", "detail": "the decision file is not an object"}
         choice = str(decision.get("choice", ""))
         write_atomic(run_dir / "logs" / "needs-review-resolution.txt", choice)
         return {"status": "recorded", "state": "NEEDS_REVIEW", "decision": choice}
@@ -170,15 +176,18 @@ def make_generate_report(state: RunState):
         manifest = _manifest(run_dir)
         if manifest["status"] != "COMPLETED":
             return _mismatch(manifest, "COMPLETED")
-        if "report" in manifest["artifacts"]:
-            return {"status": "completed", "state": "COMPLETED", "artifacts": [],
-                    "detail": "artifacts already published"}
-        error = await _report_and_fingerprint(run_dir)
-        if error:
-            return {"status": "error", "detail": error}
-        published = await _publish_final_artifacts(state, run_dir)
-        return {"status": "completed", "state": "COMPLETED", "artifacts": published}
+        return await _report_and_publish(state, run_dir, manifest["artifacts"])
     return generate_report
+
+
+async def _report_and_publish(state: RunState, run_dir: Path, recorded: dict) -> dict:
+    error = await _report_and_fingerprint(run_dir)
+    if error:
+        return {"status": "error", "detail": error}
+    published, error = await _publish_final_artifacts(state, run_dir, recorded)
+    if error:
+        return {"status": "error", "detail": error}
+    return {"status": "completed", "state": "COMPLETED", "artifacts": published}
 
 
 def make_fail_run(state: RunState):
@@ -223,6 +232,10 @@ async def _bind_thread(thread_id: str, run_id: str) -> dict | None:
         if thread.pipeline_run_id not in (None, run_id):
             return {"status": "error",
                     "detail": f"conversation is bound to {thread.pipeline_run_id}"}
+        holder = (await db.execute(
+            select(Thread.id).where(Thread.pipeline_run_id == run_id))).scalars().first()
+        if holder is not None and holder != thread_id:
+            return {"status": "error", "detail": f"run {run_id} belongs to another conversation"}
         thread.pipeline_run_id = run_id
         await db.commit()
     return None
@@ -284,7 +297,7 @@ async def _publish_choice_surface(state: RunState, question: str, options: list,
 async def _awaiting_surface(db, pipeline_run_id: str) -> A2uiSurface | None:
     return (await db.execute(select(A2uiSurface).where(
         A2uiSurface.pipeline_run_id == pipeline_run_id,
-        A2uiSurface.status == SurfaceStatus.AWAITING_INPUT))).scalar_one_or_none()
+        A2uiSurface.status == SurfaceStatus.AWAITING_INPUT).limit(1))).scalar_one_or_none()
 
 
 async def _report_and_fingerprint(run_dir: Path) -> str:
@@ -301,16 +314,24 @@ def _failure_detail(result) -> str:
     return (result.stderr or result.stdout).strip()[:400]
 
 
-async def _publish_final_artifacts(state: RunState, run_dir: Path) -> list[dict]:
+async def _publish_final_artifacts(state: RunState, run_dir: Path,
+                                   recorded: dict) -> tuple[list[dict], str]:
     published = []
     for key, relpath, title, artifact_type, language in _FINAL_ARTIFACTS:
-        published.append(await artifacts.publish_artifact(
-            state.thread_id, state.run_id, run_dir / relpath, title, artifact_type, language))
-        await transition(run_dir, "record-artifact", key, relpath)
-    return published
+        if key in recorded:
+            continue
+        try:
+            published.append(await artifacts.publish_artifact(
+                state.thread_id, state.run_id, run_dir / relpath, title,
+                artifact_type, language))
+            await transition(run_dir, "record-artifact", key, relpath)
+        except (RuntimeError, OSError) as exc:
+            return published, str(exc)[:400]
+    return published, ""
 
 
 def _append_jsonl(path: Path, row: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
 
