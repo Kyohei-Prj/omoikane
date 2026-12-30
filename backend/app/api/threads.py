@@ -83,6 +83,8 @@ async def get_thread(thread_id: str) -> dict:
                     "id": s.id,
                     "run_id": s.run_id,
                     "status": s.status,
+                    "kind": s.kind,
+                    "items": s.items,
                     "definition": s.definition,
                     "options": s.options,
                     "question": s.question,
