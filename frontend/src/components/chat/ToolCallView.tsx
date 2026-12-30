@@ -43,11 +43,8 @@ function stageLabel(args?: string): string {
 }
 
 function stageFromArgs(args?: string): string | null {
-  if (args === undefined || args === "") return null;
   try {
-    const parsed = JSON.parse(args) as { stage?: unknown };
+    const parsed = JSON.parse(args ?? "{}") as { stage?: unknown };
     return typeof parsed.stage === "string" ? parsed.stage : null;
-  } catch {
-    return null;
-  }
+  } catch { return null; }
 }

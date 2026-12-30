@@ -138,13 +138,21 @@ export const useChatStore = create<ChatState>((set, get) => ({
       ],
       runStatus: "running",
     }));
-    const { run_id } = await api.startRun(threadId, text);
-    get().subscribeToActiveRun(run_id);
+    try {
+      const { run_id } = await api.startRun(threadId, text);
+      get().subscribeToActiveRun(run_id);
+    } catch (error) {
+      set({ errorMessage: toMessage(error), runStatus: "idle" });
+    }
   },
 
   uploadDocument: async (file: File) => {
-    const { run_id } = await api.uploadDocument(file);
-    await get().sendMessage(`Run the ontology pipeline on ${run_id}`);
+    try {
+      const { run_id } = await api.uploadDocument(file);
+      await get().sendMessage(`Run the ontology pipeline on ${run_id}`);
+    } catch (error) {
+      set({ errorMessage: toMessage(error) });
+    }
   },
 
   cancelRun: async () => {
@@ -197,7 +205,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         get().subscribeToActiveRun(outcome.run_id);
       }
     } catch (error) {
-      set({ errorMessage: error instanceof Error ? error.message : String(error) });
+      set({ errorMessage: toMessage(error) });
     }
   },
 
@@ -217,6 +225,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
   setActiveArtifact: (artifactId) => set({ activeArtifactId: artifactId }),
 }));
 
+function toMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 function answerLabelsFor(surface: SurfaceState, context: Record<string, unknown>): string[] {
   if (surface.kind === "review") return reviewLabelsFor(surface, context.answers);
   const selected = context.selected;
@@ -226,12 +238,9 @@ function answerLabelsFor(surface: SurfaceState, context: Record<string, unknown>
 }
 
 function reviewLabelsFor(surface: SurfaceState, answers: unknown): string[] {
-  if (typeof answers !== "object" || answers === null) return [];
-  const given = answers as Record<string, unknown>;
-  return (surface.items ?? []).flatMap((item) =>
-    item.questions.map((question) =>
-      `${item.item_id} ${question.question_id}: ${unwrapAnswer(given[question.question_id])}`),
-  );
+  const given = (answers ?? {}) as Record<string, unknown>;
+  return (surface.items ?? []).flatMap((item) => item.questions.map((question) =>
+    `${item.item_id} ${question.question_id}: ${unwrapAnswer(given[question.question_id])}`));
 }
 
 function unwrapAnswer(value: unknown): string {

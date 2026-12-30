@@ -3,6 +3,7 @@
 // Prerequisites: backend on :8000, `bun run dev` (vite) on :5173, and
 // `uv run python scripts/seed_ui_check.py` from backend/ to seed the
 // review-surface thread. Usage: node verify_ui.mjs [base_url]
+// One-time setup in this directory: bun install && bunx playwright install chromium
 
 import { chromium } from "playwright";
 import { mkdirSync } from "node:fs";

@@ -71,15 +71,17 @@ function AnsweredCard({ surface }: { surface: SurfaceState }) {
   );
 }
 
-function answeredRows(surface: SurfaceState): { key: string; text: string; chosen: boolean }[] {
-  if (surface.kind === "review") {
-    return (surface.answerLabels ?? []).map((text) => ({ key: text, text, chosen: true }));
-  }
-  return surface.options.map((option) => ({
-    key: option.value,
-    text: option.label,
-    chosen: surface.answerLabels?.includes(option.label) ?? false,
-  }));
+interface AnswerRow {
+  key: string;
+  text: string;
+  chosen: boolean;
+}
+
+function answeredRows(surface: SurfaceState): AnswerRow[] {
+  const picked = (label: string) => surface.answerLabels?.includes(label) ?? false;
+  return surface.kind === "review"
+    ? (surface.answerLabels ?? []).map((text) => ({ key: text, text, chosen: true }))
+    : surface.options.map((o) => ({ key: o.value, text: o.label, chosen: picked(o.label) }));
 }
 
 function handleOutboundMessage(message: unknown) {

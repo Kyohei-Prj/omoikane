@@ -1,5 +1,7 @@
 import asyncio
 
+from fastapi.encoders import jsonable_encoder
+
 from app.api.threads import get_thread
 from app.db.database import SessionLocal
 from app.db.models import A2uiSurface, AgentRun, RunStatus, SurfaceKind, Thread, new_id
@@ -21,6 +23,6 @@ def test_thread_detail_surfaces_carry_the_kind():
             return thread.id
 
     thread_id = asyncio.run(seed())
-    detail = asyncio.run(get_thread(thread_id))
+    detail = jsonable_encoder(asyncio.run(get_thread(thread_id)))
     assert [surface["kind"] for surface in detail["surfaces"]] == ["review"]
     assert [surface["items"] for surface in detail["surfaces"]] == [[{"item_id": "RI-001"}]]

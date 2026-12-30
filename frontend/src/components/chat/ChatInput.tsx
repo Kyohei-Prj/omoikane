@@ -24,10 +24,6 @@ export function ChatInput() {
     setUploading(true);
     try {
       await uploadDocument(file);
-    } catch (error) {
-      useChatStore.setState({
-        errorMessage: error instanceof Error ? error.message : String(error),
-      });
     } finally {
       setUploading(false);
       if (fileInput.current !== null) fileInput.current.value = "";
