@@ -1,0 +1,50 @@
+"""The single subprocess boundary to the authoritative omoikane scripts.
+
+Exit code is the contract. Output is tee'd to the run's logs/ as evidence. Writes are
+atomic so a crash mid-write leaves no partial file for the resume to trip on.
+"""
+
+import asyncio
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+OMOIKANE_ROOT = Path(__file__).resolve().parents[3]
+
+
+@dataclass(frozen=True)
+class ScriptResult:
+    exit_code: int
+    stdout: str
+    stderr: str
+    log_path: Path
+
+    @property
+    def ok(self) -> bool:
+        return self.exit_code == 0
+
+
+def write_atomic(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(content, encoding="utf-8")
+    tmp.replace(path)
+
+
+def _evidence(result: ScriptResult) -> str:
+    return result.stdout + (f"\n{result.stderr}" if result.stderr else "")
+
+
+async def run_script(script: str, *args: str, run_dir: Path,
+                     log_name: str, root: Path = OMOIKANE_ROOT) -> ScriptResult:
+    log_path = run_dir / "logs" / log_name
+    result = await _exec(["uv", "run", "python", f"scripts/{script}", *args], root)
+    write_atomic(log_path, _evidence(result))
+    return replace(result, log_path=log_path)
+
+
+async def _exec(cmd: list[str], cwd: Path) -> ScriptResult:
+    proc = await asyncio.create_subprocess_exec(*cmd, cwd=cwd,
+                                                stdout=asyncio.subprocess.PIPE,
+                                                stderr=asyncio.subprocess.PIPE)
+    out, err = await proc.communicate()
+    return ScriptResult(proc.returncode, out.decode(), err.decode(), Path())

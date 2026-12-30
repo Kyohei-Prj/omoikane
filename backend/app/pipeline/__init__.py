@@ -1,0 +1,1 @@
+"""Pipeline package: the deterministic core behind the ADK orchestrator's tools."""
