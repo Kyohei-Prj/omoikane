@@ -1,24 +1,23 @@
-"""The generic stage runner: one implementation, driven by STAGE_TABLE.
-
-Each stage executes the runbook §4 protocol — capture reply, extract, schema gate,
-stage gates, post-step, transition — through the subprocess boundary. State changes go
-only through ``transition.py``; this module never imports ``scripts`` and never mutates
-the manifest directly.
-"""
-
 import json
 from pathlib import Path
 from typing import Awaitable, Callable
 
+from app.pipeline import failures as failure_ledger
 from app.pipeline.children import ChildRunner
-from app.pipeline.scripts import OMOIKANE_ROOT, ScriptResult, run_script, write_atomic
-from app.pipeline.stages import STAGE_TABLE, StageDef
+from app.pipeline.diagnosis import DiagnosisError, write_diagnosis
+from app.pipeline.scripts import OMOIKANE_ROOT, ScriptResult, run_script, transition, write_atomic
+from app.pipeline.stages import GATE_FAILURE_VERB, STAGE_TABLE, StageDef
+from app.pipeline.writers import renumber_findings, write_json, write_sparql
 
 PromptReader = Callable[[Path], dict[str, str]]
 
 
 def _manifest(run_dir: Path) -> dict:
     return json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+
+
+def _text(run_dir: Path, rel: str) -> str:
+    return (run_dir / rel).read_text(encoding="utf-8")
 
 
 def _read_prompt(root: Path, spec: StageDef) -> str:
@@ -32,8 +31,25 @@ def _packet(root: Path, run_dir: Path, spec: StageDef) -> str:
 
 
 INPUT_BUILDERS: dict[str, PromptReader] = {
-    "extract_rules": lambda run_dir: {
-        "source_text": (run_dir / "source-normalized.txt").read_text(encoding="utf-8")},
+    "extract_rules": lambda run_dir: {"source_text": _text(run_dir, "source-normalized.txt")},
+    "generate_cq": lambda run_dir: {"rules": _text(run_dir, "rules/rules.json")},
+    "define_terms": lambda run_dir: {
+        "source_text": _text(run_dir, "source-normalized.txt"),
+        "rules": _text(run_dir, "rules/rules.json"),
+        "cqs": _text(run_dir, "cqs/cqs.json")},
+    "design_ontology": lambda run_dir: {
+        "rules": _text(run_dir, "rules/rules.json"),
+        "cqs": _text(run_dir, "cqs/cqs.json"),
+        "glossary": _text(run_dir, "terminology/glossary.json")},
+    "audit_fidelity": lambda run_dir: {
+        "run_id": run_dir.name,
+        "rules": _text(run_dir, "rules/rules.json"),
+        "source_text": _text(run_dir, "source-normalized.txt"),
+        "assertions": _text(run_dir, "ontology/assertions.json"),
+        "ontology_ttl": _text(run_dir, "ontology/ontology.ttl")},
+    "generate_sparql": lambda run_dir: {
+        "cqs": _text(run_dir, "cqs/cqs.json"),
+        "ontology_ttl": _text(run_dir, "ontology/ontology.ttl")},
 }
 
 
@@ -63,15 +79,33 @@ def _persist(run_dir: Path, spec: StageDef, payload: dict) -> Path:
     return PERSIST_WRITERS[spec.persist](run_dir, payload)
 
 
-def _write_json(run_dir: Path, rel: str, payload: dict) -> Path:
-    path = run_dir / rel
-    write_atomic(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
-    return path
+def _write_assertions_and_ttl(run_dir: Path, payload: dict) -> Path:
+    write_json(run_dir / "ontology" / "assertions.json", payload["assertions"])
+    write_atomic(run_dir / "ontology" / "ontology.ttl", payload["ttl"])
+    return run_dir / "ontology" / "assertions.json"
+
+
+def _write_fidelity(run_dir: Path, payload: dict) -> Path:
+    renumber_findings(run_dir, payload["findings"])
+    return write_json(run_dir / "fidelity" / "fidelity.json", payload)
+
+
+def _write_sparql_files(run_dir: Path, payload: dict) -> Path:
+    write_sparql(run_dir, payload["queries"])
+    write_json(run_dir / "logs" / "excluded-cqs.txt", payload["excluded_cqs"])
+    return run_dir / "sparql" / "queries.json"
 
 
 PERSIST_WRITERS: dict[str, Callable[[Path, dict], Path]] = {
-    "rules_json": lambda run_dir, payload: _write_json(
-        run_dir, "rules/rules.json", payload["rules"]),
+    "rules_json": lambda run_dir, payload: write_json(
+        run_dir / "rules" / "rules.json", payload["rules"]),
+    "cqs_json": lambda run_dir, payload: write_json(
+        run_dir / "cqs" / "cqs.json", payload["cqs"]),
+    "glossary_json": lambda run_dir, payload: write_json(
+        run_dir / "terminology" / "glossary.json", payload["glossary"]),
+    "assertions_and_ttl": _write_assertions_and_ttl,
+    "fidelity_json": _write_fidelity,
+    "sparql_files": _write_sparql_files,
 }
 
 
@@ -92,7 +126,23 @@ async def _first_gate_failure(run_dir: Path, spec: StageDef, root: Path):
     return None
 
 
-GATES: dict[str, Callable[[Path, Path], Awaitable[ScriptResult]]] = {}
+async def _gate(run_dir: Path, root: Path, script: str, log: str, *args: str) -> ScriptResult:
+    return await run_script(script, *args, run_dir=run_dir, log_name=f"gate-{log}.txt", root=root)
+
+
+GATES: dict[str, Callable[[Path, Path], Awaitable[ScriptResult]]] = {
+    "references": lambda run_dir, root: _gate(run_dir, root, "check_references.py",
+                                              "references", str(run_dir)),
+    "provenance": lambda run_dir, root: _gate(run_dir, root, "check_provenance.py",
+                                              "provenance", str(run_dir)),
+    "parse_turtle": lambda run_dir, root: _gate(run_dir, root, "rdf/parse_turtle.py",
+                                                "parse-turtle",
+                                                str(run_dir / "ontology" / "ontology.ttl")),
+    "vocabulary": lambda run_dir, root: _gate(run_dir, root, "rdf/check_vocabulary.py",
+                                              "vocabulary", str(run_dir)),
+    "check_sparql": lambda run_dir, root: _gate(run_dir, root, "rdf/check_sparql.py",
+                                                "check-sparql", str(run_dir)),
+}
 
 
 async def _post(run_dir: Path, spec: StageDef, root: Path) -> None:
@@ -107,22 +157,103 @@ POST_STEPS: dict[str, Callable[[Path, Path], Awaitable[None]]] = {
 }
 
 
-async def _transition(run_dir: Path, spec: StageDef, root: Path) -> str:
-    result = await run_script("state/transition.py", spec.on_success.verb, str(run_dir),
-                              run_dir=run_dir, log_name=f"transition-{spec.on_success.verb}.txt",
-                              root=root)
-    if not result.ok:
-        raise RuntimeError(f"transition {spec.on_success.verb} failed: {result.stderr.strip()}")
-    return _manifest(run_dir)["status"]
-
-
 async def _route_gate_failure(run_dir: Path, spec: StageDef, gate, root: Path) -> dict:
-    if spec.on_gate_failure != "report":
-        raise NotImplementedError(f"{spec.on_gate_failure} routing lands with the repair unit")
+    if spec.on_gate_failure == "report":
+        return _gate_failed_report(spec, gate)
+    if spec.on_gate_failure != "design_repair":
+        raise NotImplementedError(f"{spec.on_gate_failure} gate routing is not implemented")
+    name, result = gate
+    return await _route_design_failure(run_dir, spec, name, result, root)
+
+
+def _gate_failed_report(spec: StageDef, gate) -> dict:
     name, result = gate
     return {"status": "gate_failed", "stage": spec.stage, "gate": name,
             "detail": (result.stderr or result.stdout).strip()[:400],
             "state": spec.expect_state}
+
+
+async def _route_design_failure(run_dir: Path, spec: StageDef, gate_name: str,
+                                result: ScriptResult, root: Path) -> dict:
+    failure = _synthesize_failure(gate_name, result)
+    ledger_path = _design_ledger_path(run_dir)
+    try:
+        await write_diagnosis(ledger_path, [failure], run_dir=run_dir, root=root,
+                              tag="design-repair")
+    except DiagnosisError as exc:
+        return _contract_failure(spec, str(exc))
+    state = await transition(run_dir, GATE_FAILURE_VERB["design_repair"],
+                             failure["failure_id"], root=root)
+    return _repairing(state, [failure], run_dir, ledger_path)
+
+
+def _synthesize_failure(gate_name: str, result: ScriptResult) -> dict:
+    excerpt = (result.stderr or result.stdout).strip()[:400]
+    return {
+        "failure_id": f"GATE-{gate_name}",
+        "failure_type": "STRUCTURE_CONSTRAINT_VIOLATION",
+        "root_cause": {"category": "ONTOLOGY_ISSUE", "confidence": 1.0,
+                       "reason": f"{gate_name} gate failed on the designed ontology"},
+        "affected_artifact": {"type": "ONTOLOGY_TTL", "id": "ontology.ttl",
+                              "file": "ontology/ontology.ttl"},
+        "evidence": [excerpt],
+        "repair": {"agent": "ontology-engineer", "scope": "DEPENDENCY_CHAIN",
+                   "target": "ontology.ttl", "change_type": "PATCH",
+                   "instruction": f"{gate_name} gate output:\n{excerpt}",
+                   "invariants": _REPAIR_INVARIANTS},
+        "regression_tests": ["parse_turtle", "check_provenance", "check_repair_diff"],
+    }
+
+
+_REPAIR_INVARIANTS = ["対象外の公理・ルール・CQ のIDと意味を維持する",
+                      "Evidence と derived_from の対応を維持する",
+                      "成果物全体の再生成はしない（patch 単位のみ）"]
+
+
+def _design_ledger_path(run_dir: Path) -> Path:
+    number = _next_round(run_dir / "validation", "design-repair")
+    return run_dir / "validation" / f"design-repair-{number:02d}" / "diagnosis.json"
+
+
+def _next_round(parent: Path, prefix: str) -> int:
+    numbers = [int(path.name.removeprefix(f"{prefix}-"))
+               for path in parent.glob(f"{prefix}-*") if path.is_dir()]
+    return max(numbers, default=0) + 1
+
+
+async def _route_audit_failure(run_dir: Path, root: Path) -> dict:
+    ledger_path, error = await _triage(run_dir, root)
+    if error:
+        return _contract_failure(STAGE_TABLE["audit_fidelity"], error)
+    failures = failure_ledger.load_failures(ledger_path)
+    return await _route_triaged(run_dir, failures, ledger_path, root)
+
+
+async def _triage(run_dir: Path, root: Path) -> tuple[Path | None, str]:
+    number = _manifest(run_dir)["retry"].get("audit_attempts", 0) + 1
+    path = run_dir / "fidelity" / f"repair-{number:02d}" / "failures.json"
+    result = await run_script("triage_fidelity.py", str(run_dir), f"{number:02d}",
+                              run_dir=run_dir, log_name="triage-fidelity.txt", root=root)
+    if result.ok:
+        return path, ""
+    return None, (result.stderr or result.stdout).strip()[:400]
+
+
+async def _route_triaged(run_dir: Path, failures: list[dict],
+                         ledger_path: Path, root: Path) -> dict:
+    if not failures or any(f["repair"]["agent"] == "human" for f in failures):
+        state = await transition(run_dir, "needs_review", root=root)
+    else:
+        state = await transition(run_dir, GATE_FAILURE_VERB["audit_route"],
+                                 failures[0]["failure_id"], root=root)
+    return _repairing(state, failures, run_dir, ledger_path)
+
+
+def _repairing(state: str, failures: list[dict], run_dir: Path, ledger_path: Path) -> dict:
+    status = "needs_review" if state == "NEEDS_REVIEW" else "repairing"
+    return {"status": status, "state": state,
+            "failures": [failure_ledger.compact(f) for f in failures],
+            "ledger": str(ledger_path.relative_to(run_dir))}
 
 
 def _contract_failure(spec: StageDef, detail: str) -> dict:
@@ -148,11 +279,13 @@ async def run_stage(run_dir: Path, stage_name: str, run_child: ChildRunner,
     artifact = _persist(run_dir, spec, payload)
     if not await _schema_ok(run_dir, spec, artifact, root):
         return _contract_failure(spec, "schema validation failed")
+    if spec.on_gate_failure == "audit_route" and not payload.get("passed"):
+        return await _route_audit_failure(run_dir, root)
     gate = await _first_gate_failure(run_dir, spec, root)
     if gate:
         return await _route_gate_failure(run_dir, spec, gate, root)
     await _post(run_dir, spec, root)
-    new_state = await _transition(run_dir, spec, root)
+    new_state = await transition(run_dir, spec.on_success.verb, root=root)
     return {"status": "stage_complete", "stage": stage_name, "state": new_state,
             "detail": _detail(spec, payload)}
 

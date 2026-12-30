@@ -5,6 +5,7 @@ atomic so a crash mid-write leaves no partial file for the resume to trip on.
 """
 
 import asyncio
+import json
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -40,6 +41,15 @@ async def run_script(script: str, *args: str, run_dir: Path,
     result = await _exec(["uv", "run", "python", f"scripts/{script}", *args], root)
     write_atomic(log_path, _evidence(result))
     return replace(result, log_path=log_path)
+
+
+async def transition(run_dir: Path, verb: str, *args: str,
+                     root: Path = OMOIKANE_ROOT) -> str:
+    result = await run_script("state/transition.py", verb, str(run_dir), *args,
+                              run_dir=run_dir, log_name=f"transition-{verb}.txt", root=root)
+    if not result.ok:
+        raise RuntimeError(f"transition {verb} failed: {(result.stderr or result.stdout).strip()}")
+    return json.loads(result.stdout)["status"]
 
 
 async def _exec(cmd: list[str], cwd: Path) -> ScriptResult:
