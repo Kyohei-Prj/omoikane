@@ -310,7 +310,8 @@ def _restore_family(target: Path, source: Path) -> None:
 def _repair_packet(run_dir: Path, failure: dict, plan: ApplyPlan,
                    note: str | None, root: Path) -> str:
     fields = {"minimal_repair_policy": _skill_body(root),
-              "repair": json.dumps(failure["repair"], ensure_ascii=False, indent=2)}
+              "repair": json.dumps(failure["repair"], ensure_ascii=False, indent=2),
+              "regression_tests": json.dumps(failure["regression_tests"], ensure_ascii=False)}
     fields.update(_target_fields(run_dir, failure, plan))
     if plan.reply_key:
         fields["reply_contract"] = f'the reply is {{"{plan.reply_key}": [...]}} and nothing else'

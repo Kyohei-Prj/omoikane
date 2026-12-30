@@ -86,10 +86,12 @@ async def _run_checker(checker: _Checker, run_dir: Path, iteration: int, root: P
 
 async def _cycle_outcome(run_dir: Path, iteration: int,
                          results: list[ScriptResult], root: Path) -> dict:
+    all_ok = all(result.ok for result in results)
+    final_flag = ("--final",) if all_ok else ()
     collected = await run_script("reporting/collect_validation.py", str(run_dir), str(iteration),
-                                 "--final", run_dir=run_dir,
+                                 *final_flag, run_dir=run_dir,
                                  log_name="collect-validation.txt", root=root)
-    if all(result.ok for result in results) and collected.ok:
+    if all_ok and collected.ok:
         state = await transition(run_dir, "stage_complete", root=root)
         return {"status": "completed", "state": state, "iteration": iteration,
                 "detail": f"iteration {iteration:02d}: all validators PASSED"}
@@ -133,6 +135,9 @@ async def _diagnose(run_dir: Path, run_child: ChildRunner, iteration: int,
     failures, error = await _extract_failures(run_dir, run_child, iteration, root)
     if error:
         return {"status": "contract_failed", "state": "VALIDATING", "detail": error}
+    if not failures:
+        return {"status": "contract_failed", "state": "VALIDATING",
+                "detail": "validation-analyst returned no failures"}
     ledger_path = _iteration_dir(run_dir, iteration) / "diagnosis.json"
     try:
         await write_diagnosis(ledger_path, failures, run_dir=run_dir, root=root, tag="diagnosis")

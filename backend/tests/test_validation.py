@@ -56,6 +56,7 @@ def test_failing_fixture_reports_validation_failed(tmp_path):
     report = json.loads((run_dir / "validation" / "iteration-01" / "validation.json")
                         .read_text(encoding="utf-8"))
     assert report["passed"] is False and outcome["failures"]
+    assert not (run_dir / "validation" / "final").exists()
 
 
 def test_cycle_refuses_out_of_state(tmp_path):
@@ -152,6 +153,14 @@ def test_infra_issue_stops_at_diagnosis(tmp_path):
                                              agent="orchestrator")))
     outcome = asyncio.run(diagnose_validation_failure(run_dir, child))
     assert outcome["status"] == "needs_review" and _status(run_dir) == "NEEDS_REVIEW"
+
+
+def test_empty_failures_list_is_a_contract_failure(tmp_path):
+    run_dir = build_run(tmp_path)
+    _seed_iteration(run_dir)
+    outcome = asyncio.run(diagnose_validation_failure(run_dir, StubChild(failures_reply())))
+    assert outcome["status"] == "contract_failed" and _status(run_dir) == "VALIDATING"
+    assert not (run_dir / "validation" / "iteration-01" / "diagnosis.json").exists()
 
 
 def test_garbage_reply_is_a_contract_failure(tmp_path):

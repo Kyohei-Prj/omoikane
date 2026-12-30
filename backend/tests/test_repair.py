@@ -28,13 +28,16 @@ async def _design_round(tmp_path, *failures: dict):
 def test_axiom_patch_repairs_and_routes_by_context(tmp_path):
     run_dir, _ = asyncio.run(_design_round(
         tmp_path, failure(category="ONTOLOGY_ISSUE", agent="ontology-engineer",
-                          artifact_type="ONTOLOGY_TTL", target="ontology.ttl")))
-    child = StubChild(json.dumps({"upsert_axioms": ASSERTIONS, "remove_axiom_ids": []}))
+                          artifact_type="AXIOM", target="AX-0001")))
+    evidence = {**ASSERTIONS[0]["evidence"][0], "position": {"line": 1}}
+    patched = [{**ASSERTIONS[0], "evidence": [evidence]}]
+    child = StubChild(json.dumps({"upsert_axioms": patched, "remove_axiom_ids": []}))
     outcome = asyncio.run(run_repair(run_dir, child))
     assert outcome["status"] == "repaired" and outcome["state"] == "AUDITING_FIDELITY"
-    assert _status(run_dir) == "AUDITING_FIDELITY"
     assert child.calls[0][0] == "ontology-engineer"
     assert "minimal_repair_policy" in child.last_packet
+    assert "regression_tests" in child.last_packet
+    assert _assertions(run_dir)[0]["evidence"][0]["position"] == {"line": 1}
     assert (run_dir / "validation" / "design-repair-01" / "repair" / "FAIL-001"
             / "patch.json").is_file()
 
