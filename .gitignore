@@ -10,3 +10,4 @@ workspace/settings.json
 .venv/
 __pycache__/
 .pytest_cache/
+backend/scripts/node_modules/
