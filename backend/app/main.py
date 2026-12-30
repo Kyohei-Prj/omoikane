@@ -4,7 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import update
 
-from app.agent.factory import resolve_model_id
+from app.agent.model import resolve_model_id
 from app.api import actions, artifacts, documents, runs, threads
 from app.core.config import settings
 from app.db.database import SessionLocal, init_db

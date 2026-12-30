@@ -4,7 +4,6 @@ from dataclasses import dataclass
 
 from ag_ui.core import (
     BaseEvent,
-    CustomEvent,
     TextMessageContentEvent,
     TextMessageEndEvent,
     TextMessageStartEvent,
@@ -13,10 +12,8 @@ from ag_ui.core import (
     ToolCallResultEvent,
     ToolCallStartEvent,
 )
-from sqlalchemy import select
-
 from app.db.database import SessionLocal
-from app.db.models import Artifact, Message, Thread, now
+from app.db.models import Message, Thread, now
 from app.protocols.agui.stream import event_log
 
 AWAITING_STATUS = "awaiting_user_input"
@@ -127,27 +124,3 @@ class AdkToAguiConverter:
             surface_id = _require_surface_id(payload)
             self._state.pause_reason = AWAITING_STATUS
             self._state.pending_surface_id = surface_id
-        elif response.name == "create_artifact":
-            await self._emit_artifact_created(payload.get("artifact_id"))
-
-    async def _emit_artifact_created(self, artifact_id: str | None) -> None:
-        if artifact_id is None:
-            return
-        async with SessionLocal() as db:
-            artifact = (
-                await db.execute(select(Artifact).where(Artifact.id == artifact_id))
-            ).scalar_one_or_none()
-        if artifact is None:
-            return
-        await self._emit(
-            CustomEvent(
-                name="artifact.created",
-                value={
-                    "artifactId": artifact.id,
-                    "title": artifact.title,
-                    "type": artifact.type,
-                    "language": artifact.language,
-                    "content": artifact.content,
-                },
-            )
-        )

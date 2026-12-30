@@ -187,3 +187,64 @@ def test_submission_after_a_lost_commit_replays_the_approval(monkeypatch):
     assert len(rows["runs"]) == 2
     assert rows["action"].payload["decisions"] == NORMALIZED_DECISIONS
     assert json.loads((run_dir / "manifest.json").read_text())["status"] == "GENERATING_CQ"
+
+
+def _seed_choice(pipeline_run_id: str | None) -> tuple[str, str]:
+    async def seed():
+        async with SessionLocal() as db:
+            thread = Thread(id=new_id(), title="test")
+            db.add(thread)
+            await db.flush()
+            run = AgentRun(id=new_id(), thread_id=thread.id, status=RunStatus.RUNNING)
+            db.add(run)
+            await db.flush()
+            surface = A2uiSurface(id=new_id(), run_id=run.id, kind=SurfaceKind.CHOICE,
+                                  question_id="q1", question="How should the run proceed?",
+                                  options=[{"label": "Accept limitation",
+                                            "value": "Accept limitation"}],
+                                  pipeline_run_id=pipeline_run_id, definition=[])
+            db.add(surface)
+            await db.commit()
+            return thread.id, surface.id
+    return asyncio.run(seed())
+
+
+def _choice_body(surface_id: str) -> ActionBody:
+    return ActionBody(action_id=new_id(), surface_id=surface_id,
+                      action={"name": "submit_choice",
+                              "context": {"questionId": "q1",
+                                          "selected": ["Accept limitation"]}})
+
+
+def _capture_resume_text(monkeypatch) -> list:
+    texts: list = []
+
+    def fake_execute(run_id, thread_id, text, message_id):
+        texts.append(text)
+
+        async def _done():
+            return None
+        return _done()
+
+    monkeypatch.setattr(action_service, "execute_run", fake_execute)
+    monkeypatch.setattr(action_service, "spawn_run", lambda coro: coro.close())
+    return texts
+
+
+def test_choice_on_a_pipeline_surface_records_the_decision(monkeypatch):
+    run_id = f"RUN-TEST-{new_id()[:8]}"
+    thread_id, surface_id = _seed_choice(run_id)
+    texts = _capture_resume_text(monkeypatch)
+    asyncio.run(submit_action(thread_id, _choice_body(surface_id)))
+    decision = json.loads((settings.runs_dir / run_id / "review" /
+                           "needs-review-decision.json").read_text())
+    assert decision == {"choice": "Accept limitation"}
+    assert texts[0] == (f"Review decision recorded for {run_id}. "
+                        "Call record_review_decision.")
+
+
+def test_choice_without_a_pipeline_run_keeps_the_plain_resume(monkeypatch):
+    thread_id, surface_id = _seed_choice(None)
+    texts = _capture_resume_text(monkeypatch)
+    asyncio.run(submit_action(thread_id, _choice_body(surface_id)))
+    assert texts == ["The user selected: Accept limitation"]

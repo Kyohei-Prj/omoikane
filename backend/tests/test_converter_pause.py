@@ -44,7 +44,7 @@ def test_legacy_ask_choice_response_still_pauses(monkeypatch):
 
 
 def test_other_status_values_do_not_pause(monkeypatch):
-    response = SimpleNamespace(id="r3", name="create_artifact", response={"status": "saved"})
+    response = SimpleNamespace(id="r3", name="generate_report", response={"status": "completed"})
     assert _feed(monkeypatch, response).pause_reason is None
 
 

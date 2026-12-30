@@ -1,3 +1,4 @@
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from app.db.models import (
     new_id,
 )
 from app.pipeline.review import ReviewError, apply_review_decisions
+from app.pipeline.scripts import write_atomic
 from app.protocols.a2ui.validator import (
     ActionRejected,
     resolve_labels,
@@ -92,9 +94,23 @@ async def _apply_choice(thread_id: str, body: ActionBody, surface: A2uiSurface,
     selected = _validate_choice(surface, body)
     labels = resolve_labels(surface, selected)
     await _claim(db, surface, labels)
-    text = "The user selected: " + ", ".join(labels)
-    return _finish(thread_id, body, surface, run, db, ", ".join(labels), text,
+    if surface.pipeline_run_id:
+        await _record_pipeline_decision(surface, labels)
+    return _finish(thread_id, body, surface, run, db, ", ".join(labels),
+                   _choice_resume_text(surface, labels),
                    {"selected": selected, "labels": labels})
+
+
+async def _record_pipeline_decision(surface: A2uiSurface, labels: list[str]) -> None:
+    decision = _run_dir_of(surface) / "review" / "needs-review-decision.json"
+    write_atomic(decision, json.dumps({"choice": ", ".join(labels)}, ensure_ascii=False))
+
+
+def _choice_resume_text(surface: A2uiSurface, labels: list[str]) -> str:
+    if not surface.pipeline_run_id:
+        return "The user selected: " + ", ".join(labels)
+    return (f"Review decision recorded for {surface.pipeline_run_id}. "
+            "Call record_review_decision.")
 
 
 async def _apply_review(thread_id: str, body: ActionBody, surface: A2uiSurface,
