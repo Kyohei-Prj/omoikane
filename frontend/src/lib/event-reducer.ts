@@ -32,6 +32,14 @@ export function applyAguiEvent(state: EventReducedState, event: AguiEvent): Even
         ...state,
         items: [...state.items, { kind: "tool", id: event.toolCallId, name: event.toolCallName, done: false }],
       };
+    case "TOOL_CALL_ARGS":
+      return {
+        ...state,
+        items: state.items.map((item) =>
+          item.kind === "tool" && item.id === event.toolCallId
+            ? { ...item, args: (item.args ?? "") + event.delta }
+            : item),
+      };
     case "TOOL_CALL_RESULT":
       return {
         ...state,
@@ -63,9 +71,11 @@ function applyCustomEvent(state: EventReducedState, event: Extract<AguiEvent, { 
           {
             id: value.surfaceId,
             status: "awaiting_input" as const,
+            kind: value.kind,
             messages: value.messages,
             question: value.question,
             options: value.options,
+            items: value.items ?? null,
             answerLabels: null,
           },
         ];

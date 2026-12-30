@@ -20,6 +20,7 @@ interface ChatState extends EventReducedState {
   selectThread: (threadId: string) => Promise<void>;
   deleteThread: (threadId: string) => Promise<void>;
   sendMessage: (text: string) => Promise<void>;
+  uploadDocument: (file: File) => Promise<void>;
   cancelRun: () => Promise<void>;
   subscribeToActiveRun: (runId: string) => void;
   applyEvent: (event: AguiEvent) => void;
@@ -94,9 +95,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
       surfaces: detail.surfaces.map((surface) => ({
         id: surface.id,
         status: surfaceStatusFromServer(surface.status),
+        kind: surface.kind,
         messages: surface.definition,
         question: surface.question,
         options: surface.options,
+        items: surface.items,
         answerLabels: surface.answer_labels,
       })),
       artifacts: detail.artifacts,
@@ -137,6 +140,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }));
     const { run_id } = await api.startRun(threadId, text);
     get().subscribeToActiveRun(run_id);
+  },
+
+  uploadDocument: async (file: File) => {
+    const { run_id } = await api.uploadDocument(file);
+    await get().sendMessage(`Run the ontology pipeline on ${run_id}`);
   },
 
   cancelRun: async () => {
@@ -184,7 +192,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         surface_id: surfaceId,
         action,
       });
-      get().markSurfaceAnswered(surfaceId, labelsFor(surface, action.context.selected));
+      get().markSurfaceAnswered(surfaceId, answerLabelsFor(surface, action.context));
       if (!outcome.duplicate && outcome.run_id !== null) {
         get().subscribeToActiveRun(outcome.run_id);
       }
@@ -209,10 +217,25 @@ export const useChatStore = create<ChatState>((set, get) => ({
   setActiveArtifact: (artifactId) => set({ activeArtifactId: artifactId }),
 }));
 
-function labelsFor(surface: SurfaceState, selected: unknown): string[] {
+function answerLabelsFor(surface: SurfaceState, context: Record<string, unknown>): string[] {
+  if (surface.kind === "review") return reviewLabelsFor(surface, context.answers);
+  const selected = context.selected;
   if (!Array.isArray(selected)) return [];
   const labelOf = new Map(surface.options.map((option) => [option.value, option.label]));
   return selected.map((value) => labelOf.get(String(value)) ?? String(value));
+}
+
+function reviewLabelsFor(surface: SurfaceState, answers: unknown): string[] {
+  if (typeof answers !== "object" || answers === null) return [];
+  const given = answers as Record<string, unknown>;
+  return (surface.items ?? []).flatMap((item) =>
+    item.questions.map((question) =>
+      `${item.item_id} ${question.question_id}: ${unwrapAnswer(given[question.question_id])}`),
+  );
+}
+
+function unwrapAnswer(value: unknown): string {
+  return String(Array.isArray(value) && value.length === 1 ? value[0] : value);
 }
 
 async function resumeIfRunActive(runs: { id: string; status: string }[]): Promise<void> {

@@ -60,25 +60,36 @@ function AnsweredCard({ surface }: { surface: SurfaceState }) {
       <div className="mb-1 text-xs text-zinc-400">回答済み</div>
       <div className="mb-2 text-zinc-200">{surface.question}</div>
       <ul className="flex flex-col gap-1">
-        {surface.options.map((option) => {
-          const chosen = surface.answerLabels?.includes(option.label) ?? false;
-          return (
-            <li key={option.value} className={chosen ? "text-zinc-100" : "text-zinc-500"}>
-              {chosen ? "✓ " : ""}
-              {option.label}
-            </li>
-          );
-        })}
+        {answeredRows(surface).map((row) => (
+          <li key={row.key} className={row.chosen ? "text-zinc-100" : "text-zinc-500"}>
+            {row.chosen ? "✓ " : ""}
+            {row.text}
+          </li>
+        ))}
       </ul>
     </section>
   );
+}
+
+function answeredRows(surface: SurfaceState): { key: string; text: string; chosen: boolean }[] {
+  if (surface.kind === "review") {
+    return (surface.answerLabels ?? []).map((text) => ({ key: text, text, chosen: true }));
+  }
+  return surface.options.map((option) => ({
+    key: option.value,
+    text: option.label,
+    chosen: surface.answerLabels?.includes(option.label) ?? false,
+  }));
 }
 
 function handleOutboundMessage(message: unknown) {
   if (typeof message !== "object" || message === null || !("action" in message)) return;
   const action = (message as { action: { name?: string; surfaceId?: string; context?: Record<string, unknown> } })
     .action;
-  if (action.name !== "submit_choice" || action.surfaceId === undefined) return;
+  if ((action.name !== "submit_choice" && action.name !== "submit_review")
+      || action.surfaceId === undefined) {
+    return;
+  }
   void useChatStore
     .getState()
     .submitSurfaceAction(action.surfaceId, { name: action.name, context: action.context ?? {} });

@@ -31,4 +31,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  uploadDocument: async (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    const response = await fetch("/api/documents", { method: "POST", body: form });
+    if (!response.ok) {
+      throw new Error(`API ${response.status}: ${await response.text()}`);
+    }
+    return response.json() as Promise<{ run_id: string; state: string; run_dir: string }>;
+  },
 };
