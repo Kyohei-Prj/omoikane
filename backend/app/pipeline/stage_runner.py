@@ -65,7 +65,7 @@ def _persist(run_dir: Path, spec: StageDef, payload: dict) -> Path:
 
 def _write_json(run_dir: Path, rel: str, payload: dict) -> Path:
     path = run_dir / rel
-    write_atomic(path, json.dumps(payload, ensure_ascii=False, indent=2))
+    write_atomic(path, json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
     return path
 
 

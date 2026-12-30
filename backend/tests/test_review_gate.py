@@ -164,11 +164,45 @@ def test_apply_review_decisions_writes_back_and_approves(tmp_path):
     assert (run_dir / "logs" / "manifest-pre-approve.json").is_file()
 
 
-def test_second_apply_is_refused_by_the_machine(tmp_path):
+def test_second_apply_replays_without_reapproving(tmp_path):
+    run_dir = _run_dir(tmp_path)
+    first = asyncio.run(apply_review_decisions(run_dir, DECISIONS))
+    second = asyncio.run(apply_review_decisions(run_dir, DECISIONS))
+    assert first == second == "Review approved; 1 resolved, 1 left unspecified."
+    assert _load(run_dir / "manifest.json")["status"] == "GENERATING_CQ"
+
+
+def test_replay_rejects_different_rulings(tmp_path):
     run_dir = _run_dir(tmp_path)
     asyncio.run(apply_review_decisions(run_dir, DECISIONS))
-    with pytest.raises(ReviewError):
+    with pytest.raises(ReviewError, match="different ruling"):
+        asyncio.run(apply_review_decisions(
+            run_dir, {"AM-001": "証書を発行する", "AM-003": "受理日"}))
+
+
+def test_missing_review_file_is_a_review_error(tmp_path):
+    run_dir = _run_dir(tmp_path)
+    (run_dir / "review" / "review.json").unlink()
+    with pytest.raises(ReviewError, match="cannot apply"):
         asyncio.run(apply_review_decisions(run_dir, DECISIONS))
+
+
+def test_manifest_past_approval_without_record_raises(tmp_path):
+    run_dir = _run_dir(tmp_path)
+    manifest = _load(run_dir / "manifest.json")
+    manifest["status"] = "GENERATING_CQ"
+    (run_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False))
+    with pytest.raises(ReviewError, match="never approved"):
+        asyncio.run(apply_review_decisions(run_dir, DECISIONS))
+
+
+def test_duplicate_questions_are_presented_once():
+    review = json.loads(json.dumps(REVIEW))
+    review["items"][2]["judgment_questions"] = [
+        dict(review["items"][0]["judgment_questions"][0])]
+    items = build_review_items(review)
+    assert items[0]["questions"][0]["question_id"] == "AM-001"
+    assert items[2]["questions"] == []
 
 
 def test_multi_question_item_records_every_ruling(tmp_path):

@@ -1,6 +1,8 @@
 import asyncio
 from types import SimpleNamespace
 
+import pytest
+
 from app.protocols.agui.converter import AWAITING_STATUS, AdkToAguiConverter, RunState
 
 
@@ -49,3 +51,10 @@ def test_other_status_values_do_not_pause(monkeypatch):
 def test_non_dict_response_does_not_pause(monkeypatch):
     response = SimpleNamespace(id="r4", name="run_stage", response="stage_complete")
     assert _feed(monkeypatch, response).pause_reason is None
+
+
+def test_awaiting_without_surface_id_fails_loudly(monkeypatch):
+    response = SimpleNamespace(id="r5", name="request_approval",
+                               response={"status": AWAITING_STATUS})
+    with pytest.raises(ValueError, match="surface_id"):
+        _feed(monkeypatch, response)

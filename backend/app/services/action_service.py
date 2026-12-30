@@ -92,24 +92,27 @@ async def _apply_choice(thread_id: str, body: ActionBody, surface: A2uiSurface,
     selected = _validate_choice(surface, body)
     labels = resolve_labels(surface, selected)
     await _claim(db, surface, labels)
-    answer_message, resume_run = _new_answer(thread_id, ", ".join(labels))
-    run.status = RunStatus.COMPLETED
-    db.add_all([answer_message, resume_run,
-                _choice_action(body, thread_id, surface, selected, labels, resume_run.id)])
-    return _Resume(resume_run.id, "The user selected: " + ", ".join(labels), answer_message.id)
+    text = "The user selected: " + ", ".join(labels)
+    return _finish(thread_id, body, surface, run, db, ", ".join(labels), text,
+                   {"selected": selected, "labels": labels})
 
 
 async def _apply_review(thread_id: str, body: ActionBody, surface: A2uiSurface,
                         run: AgentRun, db) -> _Resume:
     decisions = _validate_review(surface, body)
-    labels = _decision_labels(surface, decisions)
-    await _claim(db, surface, labels)
+    await _claim(db, surface, _decision_labels(surface, decisions))
     summary = await _write_back(surface, decisions)
-    answer_message, resume_run = _new_answer(thread_id, summary)
+    return _finish(thread_id, body, surface, run, db, summary,
+                   f"{summary} Continue the runbook.", {"decisions": decisions})
+
+
+def _finish(thread_id: str, body: ActionBody, surface: A2uiSurface, run: AgentRun, db,
+            message_content: str, resume_text: str, extra: dict) -> _Resume:
+    answer_message, resume_run = _new_answer(thread_id, message_content)
     run.status = RunStatus.COMPLETED
     db.add_all([answer_message, resume_run,
-                _review_action(body, thread_id, surface, decisions, resume_run.id)])
-    return _Resume(resume_run.id, f"{summary} Continue the runbook.", answer_message.id)
+                _action_row(body, thread_id, surface, resume_run.id, extra)])
+    return _Resume(resume_run.id, resume_text, answer_message.id)
 
 
 async def _write_back(surface: A2uiSurface, decisions: dict[str, str]) -> str:
@@ -145,17 +148,6 @@ async def _claim(db, surface: A2uiSurface, labels: list[str]) -> None:
 def _new_answer(thread_id: str, content: str) -> tuple[Message, AgentRun]:
     return (Message(id=new_id(), thread_id=thread_id, role="user", content=content),
             AgentRun(id=new_id(), thread_id=thread_id, status=RunStatus.RUNNING))
-
-
-def _choice_action(body: ActionBody, thread_id: str, surface: A2uiSurface,
-                   selected: list[str], labels: list[str], resume_run_id: str) -> Action:
-    return _action_row(body, thread_id, surface, resume_run_id,
-                       {"selected": selected, "labels": labels})
-
-
-def _review_action(body: ActionBody, thread_id: str, surface: A2uiSurface,
-                   decisions: dict[str, str], resume_run_id: str) -> Action:
-    return _action_row(body, thread_id, surface, resume_run_id, {"decisions": decisions})
 
 
 def _action_row(body: ActionBody, thread_id: str, surface: A2uiSurface,

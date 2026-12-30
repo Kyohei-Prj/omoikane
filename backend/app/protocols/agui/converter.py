@@ -22,6 +22,13 @@ from app.protocols.agui.stream import event_log
 AWAITING_STATUS = "awaiting_user_input"
 
 
+def _require_surface_id(payload: dict) -> str:
+    surface_id = payload.get("surface_id")
+    if not surface_id:
+        raise ValueError("an awaiting_user_input response must carry a surface_id")
+    return surface_id
+
+
 @dataclass
 class RunState:
     run_id: str
@@ -117,8 +124,9 @@ class AdkToAguiConverter:
     async def _handle_special_response(self, response) -> None:
         payload = response.response if isinstance(response.response, dict) else {}
         if payload.get("status") == AWAITING_STATUS:
+            surface_id = _require_surface_id(payload)
             self._state.pause_reason = AWAITING_STATUS
-            self._state.pending_surface_id = payload.get("surface_id")
+            self._state.pending_surface_id = surface_id
         elif response.name == "create_artifact":
             await self._emit_artifact_created(payload.get("artifact_id"))
 

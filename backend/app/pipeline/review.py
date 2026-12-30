@@ -16,10 +16,22 @@ class ReviewError(RuntimeError):
 
 
 def build_review_items(review: dict) -> list[dict]:
+    """Runbook §3.3 merges identical questions: each ambiguity is presented once."""
+    seen: set[str] = set()
     return [{"item_id": item["item_id"], "rule_id": item["rule_id"],
              "status": item["status"], "summary": item["summary"],
-             "questions": [_question(q) for q in item["judgment_questions"]]}
+             "questions": _unique_questions(item, seen)}
             for item in review["items"]]
+
+
+def _unique_questions(item: dict, seen: set[str]) -> list[dict]:
+    questions = []
+    for raw in item["judgment_questions"]:
+        question = _question(raw)
+        if question["question_id"] not in seen:
+            seen.add(question["question_id"])
+            questions.append(question)
+    return questions
 
 
 def _question(question: dict) -> dict:
@@ -30,19 +42,62 @@ def _question(question: dict) -> dict:
 
 
 async def apply_review_decisions(run_dir: Path, decisions: dict[str, str]) -> str:
+    try:
+        return await _apply(run_dir, decisions)
+    except (OSError, ValueError, KeyError) as exc:
+        raise ReviewError(f"cannot apply review decisions: {exc}") from exc
+
+
+async def _apply(run_dir: Path, decisions: dict[str, str]) -> str:
+    if _approved_elsewhere(run_dir):
+        _reject_different_decisions(run_dir, decisions)
+        return _replayed_summary(run_dir)
     review, rules = _load_pair(run_dir)
     resolved, unspecified = _fill(review, rules, decisions)
     _persist(run_dir, review, rules)
     await _approve(run_dir)
-    write_atomic(run_dir / "logs" / "approval.txt",
-                 _approval_record(review, decisions, resolved, unspecified))
+    _record_approval(run_dir, review, decisions, resolved, unspecified)
+    return _summary(resolved, unspecified)
+
+
+def _approved_elsewhere(run_dir: Path) -> bool:
+    status = _load_json(run_dir / "manifest.json")["status"]
+    if status == "AWAITING_APPROVAL":
+        return False
+    if _load_json(run_dir / "review" / "review.json").get("approved_at") is not None:
+        return True
+    raise ReviewError(f"manifest is in {status} but review.json was never approved")
+
+
+def _reject_different_decisions(run_dir: Path, decisions: dict[str, str]) -> None:
+    recorded = {a["ambiguity_id"]: a.get("resolution")
+                for rule in _load_json(run_dir / "rules" / "rules.json")
+                for a in rule.get("ambiguities", [])}
+    for question_id, value in decisions.items():
+        if recorded.get(question_id) != value:
+            raise ReviewError(
+                f"review already approved with a different ruling for {question_id}")
+
+
+def _replayed_summary(run_dir: Path) -> str:
+    items = [i for i in _load_json(run_dir / "review" / "review.json")["items"]
+             if i["status"] == "NEEDS_REVIEW"]
+    resolved = sum(i["resolution_status"] == "RESOLVED" for i in items)
+    unspecified = sum(i["resolution_status"] == "UNSPECIFIED" for i in items)
+    return _summary(resolved, unspecified)
+
+
+def _summary(resolved: int, unspecified: int) -> str:
     return f"Review approved; {resolved} resolved, {unspecified} left unspecified."
 
 
 def _load_pair(run_dir: Path) -> tuple[dict, list]:
-    review = json.loads((run_dir / "review" / "review.json").read_text(encoding="utf-8"))
-    rules = json.loads((run_dir / "rules" / "rules.json").read_text(encoding="utf-8"))
-    return review, rules
+    return (_load_json(run_dir / "review" / "review.json"),
+            _load_json(run_dir / "rules" / "rules.json"))
+
+
+def _load_json(path: Path):
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def _fill(review: dict, rules: list, decisions: dict[str, str]) -> tuple[int, int]:
@@ -90,6 +145,12 @@ async def _approve(run_dir: Path) -> None:
                               root=OMOIKANE_ROOT)
     if not result.ok:
         raise ReviewError(result.stderr.strip() or "transition approve failed")
+
+
+def _record_approval(run_dir: Path, review: dict, decisions: dict[str, str],
+                     resolved: int, unspecified: int) -> None:
+    write_atomic(run_dir / "logs" / "approval.txt",
+                 _approval_record(review, decisions, resolved, unspecified))
 
 
 def _approval_record(review: dict, decisions: dict[str, str], resolved: int,

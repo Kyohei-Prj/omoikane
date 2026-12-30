@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from app.core.config import settings
-from app.pipeline.ingest import UnsupportedDocument, start_run
+from app.pipeline.ingest import IngestError, RunIdTaken, UnsupportedDocument, start_run
 
 
 def _use_runs_dir(monkeypatch, tmp_path: Path) -> None:
@@ -46,3 +46,53 @@ def test_unsupported_type_creates_no_run(monkeypatch, tmp_path):
     with pytest.raises(UnsupportedDocument):
         asyncio.run(start_run("spec.doc", b"x"))
     assert list(tmp_path.iterdir()) == []
+
+
+def test_manifest_init_backup_is_recorded(monkeypatch, tmp_path):
+    _use_runs_dir(monkeypatch, tmp_path)
+    result = asyncio.run(start_run("spec.txt", "本文".encode()))
+    assert (Path(result["run_dir"]) / "logs" / "manifest-init.json").is_file()
+
+
+def test_requested_run_id_is_honoured(monkeypatch, tmp_path):
+    _use_runs_dir(monkeypatch, tmp_path)
+    result = asyncio.run(start_run("spec.txt", b"x", "RUN-20260101-007"))
+    assert result["run_id"] == "RUN-20260101-007"
+
+
+def test_taken_run_id_is_refused(monkeypatch, tmp_path):
+    _use_runs_dir(monkeypatch, tmp_path)
+    asyncio.run(start_run("a.txt", b"x", "RUN-20260101-007"))
+    with pytest.raises(RunIdTaken):
+        asyncio.run(start_run("b.txt", b"y", "RUN-20260101-007"))
+
+
+def test_malformed_run_id_creates_no_run(monkeypatch, tmp_path):
+    _use_runs_dir(monkeypatch, tmp_path)
+    with pytest.raises(ValueError, match="RUN-YYYYMMDD-NNN"):
+        asyncio.run(start_run("a.txt", b"x", "run-1"))
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_docx_upload_extracts_text(monkeypatch, tmp_path):
+    _use_runs_dir(monkeypatch, tmp_path)
+    path = tmp_path / "spec.docx"
+    _write_sample_docx(path)
+    result = asyncio.run(start_run("spec.docx", path.read_bytes()))
+    assert result["state"] == "EXTRACTING_RULES"
+    source = (Path(result["run_dir"]) / "source.txt").read_text(encoding="utf-8")
+    assert "係員は申請を承認する" in source
+
+
+def test_corrupt_docx_failure_names_the_run(monkeypatch, tmp_path):
+    _use_runs_dir(monkeypatch, tmp_path)
+    with pytest.raises(IngestError, match="RUN-"):
+        asyncio.run(start_run("spec.docx", b"not a real docx"))
+
+
+def _write_sample_docx(path: Path) -> None:
+    import docx
+
+    document = docx.Document()
+    document.add_paragraph("係員は申請を承認する。")
+    document.save(path)

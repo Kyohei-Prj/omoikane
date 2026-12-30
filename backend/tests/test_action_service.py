@@ -20,7 +20,7 @@ from app.db.models import (
     Thread,
     new_id,
 )
-from app.pipeline.review import build_review_items
+from app.pipeline.review import apply_review_decisions, build_review_items
 from app.services import action_service
 from app.services.action_service import (
     ActionBody,
@@ -174,3 +174,16 @@ def test_invalid_answer_leaves_the_gate_untouched(monkeypatch):
     assert rows["old_run"].status == RunStatus.RUNNING
     manifest = json.loads((run_dir / "manifest.json").read_text())
     assert manifest["status"] == "AWAITING_APPROVAL"
+
+
+def test_submission_after_a_lost_commit_replays_the_approval(monkeypatch):
+    run_dir, thread_id, old_run_id, surface_id = _setup()
+    _capture_spawn(monkeypatch)
+    asyncio.run(apply_review_decisions(run_dir, NORMALIZED_DECISIONS))
+    body = _body(surface_id, WIRE_DECISIONS)
+    outcome = asyncio.run(submit_action(thread_id, body))
+    assert not outcome.duplicate and outcome.run_id
+    rows = asyncio.run(_rows(thread_id, old_run_id, surface_id, body.action_id))
+    assert len(rows["runs"]) == 2
+    assert rows["action"].payload["decisions"] == NORMALIZED_DECISIONS
+    assert json.loads((run_dir / "manifest.json").read_text())["status"] == "GENERATING_CQ"
