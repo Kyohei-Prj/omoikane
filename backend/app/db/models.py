@@ -31,6 +31,11 @@ class SurfaceStatus(StrEnum):
     ANSWERED = "answered"
 
 
+class SurfaceKind(StrEnum):
+    CHOICE = "choice"
+    REVIEW = "review"
+
+
 class Thread(Base):
     __tablename__ = "threads"
 
@@ -78,9 +83,12 @@ class A2uiSurface(Base):
     id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
     run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
     status: Mapped[str] = mapped_column(String, default=SurfaceStatus.AWAITING_INPUT)
+    kind: Mapped[str] = mapped_column(String, default=SurfaceKind.CHOICE)
     question_id: Mapped[str] = mapped_column(String)
     question: Mapped[str] = mapped_column(Text, default="")
     options: Mapped[list] = mapped_column(JSON)
+    items: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    pipeline_run_id: Mapped[str | None] = mapped_column(String, nullable=True)
     answer_labels: Mapped[list | None] = mapped_column(JSON, nullable=True)
     definition: Mapped[list] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

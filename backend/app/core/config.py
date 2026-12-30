@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     llm_api_key: str = "local"
     llm_model: str = ""
     db_path: Path = REPO_ROOT / "data" / "chat.db"
+    runs_dir: Path = REPO_ROOT / "workspace" / "runs"
     app_name: str = "chat_app"
     user_id: str = "local_user"
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]

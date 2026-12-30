@@ -78,7 +78,7 @@ async def execute_run(run_id: str, thread_id: str, user_text: str, user_message_
 async def finalize_run(run_id: str, thread_id: str, state: RunState) -> None:
     if event_log.is_cancelled(run_id):
         await set_run_status(run_id, RunStatus.CANCELLED)
-    elif state.pause_reason == "ask_choice":
+    elif state.pause_reason is not None:
         await emit_surface_event(run_id, state.pending_surface_id)
         await set_run_status(run_id, RunStatus.WAITING_INPUT)
     else:
@@ -96,9 +96,11 @@ async def emit_surface_event(run_id: str, surface_id: str | None) -> None:
             name="a2ui.message",
             value={
                 "surfaceId": surface.id,
+                "kind": surface.kind,
                 "messages": surface.definition,
                 "question": surface.question,
                 "options": surface.options,
+                "items": surface.items,
             },
         ),
     )

@@ -4,7 +4,7 @@ from sqlalchemy import select
 
 from app.db.database import SessionLocal
 from app.db.models import A2uiSurface, Artifact, SurfaceStatus
-from app.protocols.agui.converter import RunState
+from app.protocols.agui.converter import AWAITING_STATUS, RunState
 from app.protocols.a2ui.compiler import compile_choice_surface
 
 ARTIFACT_TYPES = {"markdown", "code", "html"}
@@ -34,7 +34,7 @@ def make_ask_choice(state: RunState):
                 )
             )
             await db.commit()
-        return {"status": "awaiting_user_input", "surface_id": surface_id}
+        return {"status": AWAITING_STATUS, "surface_id": surface_id}
 
     return ask_choice
 

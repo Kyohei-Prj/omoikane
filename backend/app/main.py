@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import update
 
 from app.agent.factory import resolve_model_id
-from app.api import actions, artifacts, runs, threads
+from app.api import actions, artifacts, documents, runs, threads
 from app.core.config import settings
 from app.db.database import SessionLocal, init_db
 from app.db.models import AgentRun, RunStatus
@@ -46,6 +46,7 @@ app.add_middleware(
 app.include_router(threads.router)
 app.include_router(runs.router)
 app.include_router(actions.router)
+app.include_router(documents.router)
 app.include_router(artifacts.router)
 
 

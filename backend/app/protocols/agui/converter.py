@@ -19,6 +19,8 @@ from app.db.database import SessionLocal
 from app.db.models import Artifact, Message, Thread, now
 from app.protocols.agui.stream import event_log
 
+AWAITING_STATUS = "awaiting_user_input"
+
 
 @dataclass
 class RunState:
@@ -113,11 +115,12 @@ class AdkToAguiConverter:
             await self._handle_special_response(response)
 
     async def _handle_special_response(self, response) -> None:
-        if response.name == "ask_choice":
-            self._state.pause_reason = "ask_choice"
-            self._state.pending_surface_id = response.response.get("surface_id")
+        payload = response.response if isinstance(response.response, dict) else {}
+        if payload.get("status") == AWAITING_STATUS:
+            self._state.pause_reason = AWAITING_STATUS
+            self._state.pending_surface_id = payload.get("surface_id")
         elif response.name == "create_artifact":
-            await self._emit_artifact_created(response.response.get("artifact_id"))
+            await self._emit_artifact_created(payload.get("artifact_id"))
 
     async def _emit_artifact_created(self, artifact_id: str | None) -> None:
         if artifact_id is None:
