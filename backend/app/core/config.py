@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     llm_base_url: str = "http://localhost:9931/v1"
     llm_api_key: str = "local"
     llm_model: str = ""
+    llm_timeout_seconds: int = 1800
     db_path: Path = REPO_ROOT / "data" / "chat.db"
     runs_dir: Path = REPO_ROOT / "workspace" / "runs"
     app_name: str = "chat_app"

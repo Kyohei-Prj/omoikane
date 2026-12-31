@@ -50,10 +50,18 @@ async def _collect_reply(runner: Runner, session_id: str, task_packet: str) -> s
     message = types.Content(role="user", parts=[types.Part.from_text(text=task_packet)])
     reply = ""
     events = runner.run_async(user_id=settings.user_id, session_id=session_id, new_message=message,
-                              run_config=RunConfig(streaming_mode=StreamingMode.NONE))
+                              run_config=_run_config())
     async for event in events:
         reply += _visible_text(event)
     return reply
+
+
+def _run_config() -> RunConfig:
+    # The design stage emits a full ontology plus axiom ledger in one completion;
+    # the OpenAI SDK default of 600s is too short for it on a loaded server.
+    return RunConfig(streaming_mode=StreamingMode.NONE,
+                     http_options=types.HttpOptions(
+                         timeout=settings.llm_timeout_seconds * 1000))
 
 
 def _visible_text(event) -> str:
