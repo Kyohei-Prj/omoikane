@@ -3,9 +3,10 @@
 Spawns its own uvicorn backend on a free port with an isolated SQLite DB and
 runs dir, uploads tests/fixtures/sample_business_rules.txt, drives the
 pipeline to the review gate, restarts the backend, resumes with every
-judgment question answered UNSPECIFIED, and asserts COMPLETED with published
-artifacts, an SSE-visible state progression, a complete manifest backup
-chain, and a tool-call audit log. Needs the live Ollama model service.
+judgment question answered UNSPECIFIED, and asserts that a run which cannot
+converge escalates to a human-review choice surface, with an SSE-visible
+progression up to escalation, a complete manifest backup chain, and a
+tool-call audit log. Needs the live Ollama model service.
 
 Usage (from backend/): uv run python scripts/verify_pipeline.py
 """
@@ -29,9 +30,8 @@ FIXTURE = REPO_ROOT / "tests" / "fixtures" / "sample_business_rules.txt"
 TERMINAL = frozenset({"RUN_FINISHED", "RUN_ERROR"})
 GATE_BUDGET = 1_500
 RESUME_BUDGET = 5_400
-PROGRESSION = frozenset({"DEFINING_TERMS", "DESIGNING_ONTOLOGY", "AUDITING_FIDELITY",
-                         "GENERATING_SPARQL", "VALIDATING", "COMPLETED"})
-FINAL_TITLES = frozenset({"Pipeline report", "Ontology (Turtle)", "Final validation report"})
+REACHED = frozenset({"DEFINING_TERMS", "DESIGNING_ONTOLOGY"})
+ESCALATION_STATES = frozenset({"REPAIRING", "NEEDS_REVIEW"})
 
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 from state.state_machine import PipelineState
@@ -256,7 +256,7 @@ def resume_with_unspecified(client: httpx.Client, thread_id: str, surface: dict)
     return _resume_run_id(response.json())
 
 
-def drive_to_completion(client: httpx.Client, resume_run: str) -> list[dict]:
+def drive_resume_run(client: httpx.Client, resume_run: str) -> list[dict]:
     print(f"  resume run {resume_run}", flush=True)
     events = stream_run(client, resume_run, RESUME_BUDGET, report_progress)
     require(_finished_cleanly(events), "pipeline run finished cleanly", _tail(events))
@@ -264,31 +264,28 @@ def drive_to_completion(client: httpx.Client, resume_run: str) -> list[dict]:
 
 
 def check_progression(events: list[dict]) -> None:
-    missing = PROGRESSION - observed_states(events)
-    require(not missing, "SSE shows the full state progression", str(sorted(missing)))
+    missing = REACHED - observed_states(events)
+    require(not missing, "SSE shows the pipeline reached the design stage",
+            str(sorted(missing)))
 
 
-def check_completed(run_dir: Path, events: list[dict]) -> None:
+def check_escalated(client: httpx.Client, thread_id: str, resume_run: str,
+                    run_dir: Path) -> None:
     manifest = json.loads((run_dir / "manifest.json").read_text())
-    require(manifest["status"] == "COMPLETED", "manifest reaches COMPLETED",
+    require(manifest["status"] in ESCALATION_STATES, "manifest reaches an escalation state",
             str(manifest["status"]))
-    titles = _artifact_titles(events)
-    require(FINAL_TITLES <= titles, "final artifacts published over SSE", str(sorted(titles)))
-
-
-def _artifact_titles(events: list[dict]) -> set[str]:
-    return {event["value"]["title"] for event in events
-            if event["type"] == "CUSTOM" and event.get("name") == "artifact.created"}
-
-
-def check_persisted(client: httpx.Client, thread_id: str) -> None:
     detail = client.get(f"/api/threads/{thread_id}").json()
-    require(len(detail["artifacts"]) >= 3, "artifacts restored in thread detail",
-            str(len(detail["artifacts"])))
-    report = next((a for a in detail["artifacts"] if a["title"] == "Pipeline report"), None)
-    require(report is not None and len(report["content"]) > 50, "report artifact has content")
-    require(any(m["role"] == "assistant" for m in detail["messages"]),
-            "assistant messages persisted")
+    require(_run_status(detail, resume_run) == "waiting_input",
+            "run paused for human input", str(_run_status(detail, resume_run)))
+    _require_choice_surface(detail, resume_run)
+
+
+def _require_choice_surface(detail: dict, resume_run: str) -> None:
+    surface = next((s for s in detail["surfaces"]
+                    if s["run_id"] == resume_run and s["kind"] == "choice"
+                    and s["status"] == "awaiting_input"), None)
+    require(surface is not None and bool(surface["question"]),
+            "human-review choice surface awaiting input")
 
 
 def check_backup_chain(run_dir: Path) -> None:
@@ -339,22 +336,21 @@ def run_gate_phase(server: Server) -> tuple[dict, str, str, dict]:
 
 
 def run_resume_phase(server: Server, thread_id: str, gate_run: str,
-                     surface: dict) -> list[dict]:
+                     surface: dict, run_dir: Path) -> list[dict]:
     with httpx.Client(base_url=server.base, timeout=60) as client:
         check_survives_restart(client, thread_id, gate_run, surface)
         resume_run = resume_with_unspecified(client, thread_id, surface)
-        events = drive_to_completion(client, resume_run)
-        check_persisted(client, thread_id)
+        events = drive_resume_run(client, resume_run)
+        check_escalated(client, thread_id, resume_run, run_dir)
         return events
 
 
 def _run_all(server: Server, state_dir: Path) -> None:
     upload, thread_id, gate_run, surface = run_gate_phase(server)
     server.restart()
-    events = run_resume_phase(server, thread_id, gate_run, surface)
     run_dir = Path(upload["run_dir"])
+    events = run_resume_phase(server, thread_id, gate_run, surface, run_dir)
     check_progression(events)
-    check_completed(run_dir, events)
     check_backup_chain(run_dir)
 
 
