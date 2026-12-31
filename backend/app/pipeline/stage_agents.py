@@ -19,6 +19,7 @@ from app.pipeline.scripts import OMOIKANE_ROOT
 
 MAX_PACKET_CHARS = 400_000
 _FRONTMATTER = re.compile(r"\A---\n.*?\n---\n", re.S)
+_SKILLS_LINE = re.compile(r"^skills:\s*(.+)$", re.M)
 
 
 class PacketTooLarge(RuntimeError):
@@ -32,7 +33,20 @@ def build_stage_agent(agent_name: str) -> Agent:
 
 def _instruction(agent_name: str) -> str:
     path = OMOIKANE_ROOT / ".pi" / "agents" / f"{agent_name}.md"
-    return _FRONTMATTER.sub("", path.read_text(encoding="utf-8"))
+    raw = path.read_text(encoding="utf-8")
+    return _FRONTMATTER.sub("", raw) + _declared_skills(raw)
+
+
+def _declared_skills(frontmatter: str) -> str:
+    match = _SKILLS_LINE.search(frontmatter)
+    if match is None:
+        return ""
+    return "".join(_skill(name.strip()) for name in match.group(1).split(","))
+
+
+def _skill(name: str) -> str:
+    path = OMOIKANE_ROOT / ".pi" / "skills" / name / "SKILL.md"
+    return "\n\n" + _FRONTMATTER.sub("", path.read_text(encoding="utf-8"))
 
 
 async def run_stage_agent(agent_name: str, task_packet: str) -> str:

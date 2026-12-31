@@ -231,6 +231,21 @@ def test_stage_agent_instruction_drops_the_frontmatter():
     assert "name: rule-analyst" not in instruction
 
 
+def test_stage_agent_instruction_carries_the_declared_skills():
+    # The .pi runtime loaded each agent's `skills:` frontmatter; ADK must do the same.
+    instruction = build_stage_agent("ontology-engineer").instruction
+    for skill in ("terminology-engineering", "owl-engineering", "axiom-provenance",
+                  "minimal-repair"):
+        assert f"# {skill}" in instruction
+    assert "skills: terminology-engineering" not in instruction
+
+
+def test_stage_agent_instruction_without_a_skills_line_has_no_skill_body():
+    instruction = build_stage_agent("fidelity-auditor").instruction
+    assert "# fidelity-audit" in instruction and "# axiom-provenance" in instruction
+    assert "# minimal-repair" not in instruction
+
+
 def test_oversized_packet_is_rejected_before_any_llm_call():
     with pytest.raises(PacketTooLarge):
         asyncio.run(run_stage_agent("rule-analyst", "x" * (MAX_PACKET_CHARS + 1)))
