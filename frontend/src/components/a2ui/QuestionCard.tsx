@@ -46,7 +46,7 @@ function InteractiveCard({ surface }: { surface: SurfaceState }) {
 
   if (model === null) return null;
   return (
-    <section className="a2ui-card self-start max-w-[85%] rounded-xl border border-zinc-300 bg-zinc-100 p-3 text-zinc-900">
+    <section className="a2ui-card self-start max-w-[85%] rounded-xl border border-zinc-700 bg-zinc-800/60 p-3 text-zinc-100">
       <div className="a2ui-surface">
         <A2uiSurface surface={model} />
       </div>

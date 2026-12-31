@@ -48,6 +48,18 @@
   }
 }
 
+/* The a2ui components read these theme variables; the app is dark, the
+   library defaults are light. Scoped to the surface so nothing else moves. */
+.a2ui-surface {
+  color-scheme: dark;
+  accent-color: rgb(37 99 235);
+  --a2ui-text-color-text: rgb(244 244 245);
+  --a2ui-color-on-background: rgb(244 244 245);
+  --a2ui-color-primary: rgb(37 99 235);
+  --a2ui-color-on-primary: #fff;
+  --a2ui-color-primary-hover: rgb(59 130 246);
+}
+
 .markdown-body > :first-child {
   margin-top: 0;
 }
