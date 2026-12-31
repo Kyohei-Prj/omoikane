@@ -27,6 +27,10 @@
 `owl:FunctionalProperty` や基数制約を安易に追加せず、**制約を付与しない（未規定として保持する）** こと。
 設計判断として制約を入れる場合は `ONTOLOGY_DESIGN` の根拠を付け、判断の内容を citation に明示する。
 
+未解決の曖昧性の**問いの文脈にだけ現れる語**を根拠に、クラス・プロパティ・domain を導入してもいけない。
+曖昧性の問い（「却下後に再提出などにより状態が変化しうるのか」）は業務上の主張ではない。
+原文にも承認済みルールにも存在する概念のみを公理化する対象とする。
+
 ## 範囲宣言（`scope_statement`）の扱い
 
 `scope_statement: true` のルール（適用範囲・対象外の宣言）には公理を要求しない。範囲・対象外を表すクラス（ScopeOfApplicability・ExcludedTopics 等）を捏造しない。
@@ -50,11 +54,17 @@ Cardinality 制約など、単純な三重項（subject/predicate/object）に�
 例: `{"axiom_type": "SubClassOf", "expression": {"sub_class": {"type": "NamedClass", "iri": "ex:Manager"}, "super_class": {"type": "ObjectSomeValuesFrom", "property": "ex:approves", "filler": "ex:Application"}}}`。
 TTL 注釈は従来どおり 3要素（注釈対象の三重項）で付ける。
 
+`expression` の gate 契約（`scripts/check_provenance.py` が検査する。逸脱は gate failure になる）:
+
+- 制約の `filler` は**プレーンな curie 文字列（名前クラス）のみ**。`{"type": "NamedClass", "iri": ...}` で包まないこと。
+- `filler` に入れ子制約や補集合（`ObjectComplementOf` 等）を書いてはならない。gate は blank node を文字列から解決できず検証不能である。必要なネスト制約は、まず独立クラスに名前を付けてから（例 `ex:ApplicationWithApprovedStatus`）そのクラス名を filler にする。
+- 基数は `cardinality` キーで書く（`{"type": "ObjectMinCardinality", "cardinality": 1, ...}`）。`min` / `max` キーは読まれない。
+
 ## 固定規約（根拠チェッカー `scripts/check_provenance.py` が依存する）
 
 - `derived_from` に置けるのは、インラインされた `rules` の `rule_id`（`BR-NNN`）・`cqs` の `cq_id`（`CQ-NNN`）・インラインされた `glossary` の正確な `term` 文字列のみ。空配列は許可（設計判断の公理）。
 - `BUSINESS_EVIDENCE` の根拠: Backingルール（根拠となる業務ルール）の `evidence_id`（例 `EV-001`）を再利用し、`citation` にはそのルールの `statement`（インライン済み）の忠実な引用・抜粋を入れる。checker は `evidence_id` がルールの `evidence_ids` に実在することを検査する。
-- `BUSINESS_EVIDENCE` の `citation` にレビュー解決（`resolution`）、解釈の注記、括弧書きの解説を付加してはならない。checker は `citation` が原文または裏付けルール `statement` の部分列であることを要求する。曖昧性の裁定を反映したい場合は、裁定の内容を `ONTOLOGY_DESIGN` 根拠の `citation` に書き、`derived_from` に反映した `rule_id` を残す。
+- `BUSINESS_EVIDENCE` の `citation` にレビュー解決（`resolution`）、解釈の注記、括弧書きの解説を付加してはならない。checker は `citation` が原文または裏付けルール `statement` の部分列であることを要求する。citation は**逐語の抜粋**である：言い換えない、単語を挿入・削除・置換しない。原文から切り貼りで抜き出すこと。曖昧性の裁定を反映したい場合は、裁定の内容を `ONTOLOGY_DESIGN` 根拠の `citation` に書き、`derived_from` に反映した `rule_id` を残す。
 - その他の種類の根拠: `evidence_id` は返答内で一意かつルールの `EV-NNN` と衝突しないこと（`EV-1NN` 以降の形式を用いる）。`citation` は非空とし、インラインされた CQ・用語・設計根拠を引用する。
 - TTL は prefix ブロック（`ex:` / `owl:` / `rdf:` / `rdfs:` / `prov:`）から始めなければならない。
 - `ex:` の base URI はリポジトリの Shape テンプレート（`ontology/shapes.ttl` の `@prefix ex: <https://example.org/onto#>`）と一致させなければならない（`<https://example.org/onto#>`）。Shape はリポジトリ共通テンプレートであり、オントロジー側が逸脱してはならない（SHACL 検証が namespace 不一致で全注釈違反になる）。
