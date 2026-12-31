@@ -136,7 +136,7 @@ def report_progress(event: dict) -> None:
 
 
 def _brief(content: str) -> str:
-    payload = _json(content)
+    payload = _unwrap_result(_json(content))
     if not isinstance(payload, dict):
         return str(content)[:100]
     keep = {k: payload[k] for k in ("status", "state", "stage", "detail") if k in payload}
@@ -150,9 +150,19 @@ def _json(text: str):
         return None
 
 
+def _unwrap_result(payload):
+    # ADK normalises non-dict tool results to {"result": value}; AgentTool echoes text.
+    if (isinstance(payload, dict) and set(payload) == {"result"}
+            and isinstance(payload["result"], str)):
+        inner = _json(payload["result"])
+        if isinstance(inner, dict):
+            return inner
+    return payload
+
+
 def observed_states(events: list[dict]) -> set[str]:
     results = (e for e in events if e["type"] == "TOOL_CALL_RESULT")
-    payloads = (_json(e.get("content", "")) for e in results)
+    payloads = (_unwrap_result(_json(e.get("content", ""))) for e in results)
     return {p["state"] for p in payloads
             if isinstance(p, dict) and isinstance(p.get("state"), str)}
 
