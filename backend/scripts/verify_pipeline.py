@@ -327,12 +327,12 @@ def _read_json(path: Path):
         return None
 
 
-def run_gate_phase(server: Server) -> tuple[dict, str, str, dict]:
+def run_gate_phase(server: Server) -> tuple[str, str, dict, Path]:
     with httpx.Client(base_url=server.base, timeout=60) as client:
         upload = upload_document(client)
         thread_id = create_thread(client)
         gate_run, surface = drive_to_gate(client, thread_id, upload["run_id"])
-        return upload, thread_id, gate_run, surface
+        return thread_id, gate_run, surface, Path(upload["run_dir"])
 
 
 def run_resume_phase(server: Server, thread_id: str, gate_run: str,
@@ -346,9 +346,8 @@ def run_resume_phase(server: Server, thread_id: str, gate_run: str,
 
 
 def _run_all(server: Server, state_dir: Path) -> None:
-    upload, thread_id, gate_run, surface = run_gate_phase(server)
+    thread_id, gate_run, surface, run_dir = run_gate_phase(server)
     server.restart()
-    run_dir = Path(upload["run_dir"])
     events = run_resume_phase(server, thread_id, gate_run, surface, run_dir)
     check_progression(events)
     check_backup_chain(run_dir)
