@@ -49,17 +49,22 @@ def make_pipeline_tools(state: RunState) -> list:
             make_record_review_decision(state), make_generate_report(state), make_fail_run(state)]
 
 
-def make_pipeline_status(state: RunState):
+def make_pipeline_status(state: RunState, *, with_hint: bool = True):
     async def pipeline_status() -> dict:
         """Show the pipeline run bound to this conversation, its state, and the next tool."""
-        run_dir = await _resolve_run_dir(state.thread_id)
+        run_dir = await resolve_run_dir(state.thread_id)
         if run_dir is None:
             return {"status": "no_run"}
-        manifest = _manifest(run_dir)
-        return {"status": "ok", "run_id": run_dir.name, "state": manifest["status"],
-                "retry": manifest["retry"], "artifacts": manifest["artifacts"],
-                "next_tool": _next_tool(manifest["status"])}
+        return _status_payload(run_dir, _manifest(run_dir), with_hint)
     return pipeline_status
+
+
+def _status_payload(run_dir: Path, manifest: dict, with_hint: bool) -> dict:
+    payload = {"status": "ok", "run_id": run_dir.name, "state": manifest["status"],
+               "retry": manifest["retry"], "artifacts": manifest["artifacts"]}
+    if with_hint:
+        payload["next_tool"] = _next_tool(manifest["status"])
+    return payload
 
 
 def make_open_run(state: RunState):
@@ -80,7 +85,7 @@ def make_open_run(state: RunState):
 def make_run_stage(state: RunState):
     async def run_stage(stage: StageName) -> dict:
         """Run one pipeline stage end to end: stage agent, contract, gates, transition."""
-        run_dir = await _resolve_run_dir(state.thread_id)
+        run_dir = await resolve_run_dir(state.thread_id)
         if run_dir is None:
             return {"status": "no_run"}
         return await stage_runner.run_stage(run_dir, stage, stage_agents.run_stage_agent)
@@ -90,7 +95,7 @@ def make_run_stage(state: RunState):
 def make_run_validation_cycle(state: RunState):
     async def run_validation_cycle() -> dict:
         """Run every validator once and collect the iteration report."""
-        run_dir = await _resolve_run_dir(state.thread_id)
+        run_dir = await resolve_run_dir(state.thread_id)
         if run_dir is None:
             return {"status": "no_run"}
         return await validation.run_validation_cycle(run_dir)
@@ -100,7 +105,7 @@ def make_run_validation_cycle(state: RunState):
 def make_diagnose_validation_failure(state: RunState):
     async def diagnose_validation_failure() -> dict:
         """Diagnose the failed validation iteration and route each failure to a repair."""
-        run_dir = await _resolve_run_dir(state.thread_id)
+        run_dir = await resolve_run_dir(state.thread_id)
         if run_dir is None:
             return {"status": "no_run"}
         return await validation.diagnose_validation_failure(run_dir, stage_agents.run_stage_agent)
@@ -110,7 +115,7 @@ def make_diagnose_validation_failure(state: RunState):
 def make_run_repair(state: RunState):
     async def run_repair() -> dict:
         """Apply the diagnosed repairs, then re-run the gates on the patched artifacts."""
-        run_dir = await _resolve_run_dir(state.thread_id)
+        run_dir = await resolve_run_dir(state.thread_id)
         if run_dir is None:
             return {"status": "no_run"}
         return await repair.run_repair(run_dir, stage_agents.run_stage_agent)
@@ -120,7 +125,7 @@ def make_run_repair(state: RunState):
 def make_request_approval(state: RunState):
     async def request_approval() -> dict:
         """Present the extracted rules for approval and wait for the user's decision."""
-        run_dir = await _resolve_run_dir(state.thread_id)
+        run_dir = await resolve_run_dir(state.thread_id)
         if run_dir is None:
             return {"status": "no_run"}
         manifest = _manifest(run_dir)
@@ -141,7 +146,7 @@ def make_request_human_review(state: RunState):
     async def request_human_review(question: str, option_labels: list[str]) -> dict:
         """Ask the user a decision question and wait for their choice."""
         options = _build_options(option_labels)
-        run_dir = await _resolve_run_dir(state.thread_id)
+        run_dir = await resolve_run_dir(state.thread_id)
         pipeline_run_id = run_dir.name if run_dir else None
         return await _publish_choice_surface(state, question, options, pipeline_run_id)
     return request_human_review
@@ -150,7 +155,7 @@ def make_request_human_review(state: RunState):
 def make_record_review_decision(state: RunState):
     async def record_review_decision() -> dict:
         """Record the user's ruling on a human-review question into the run log."""
-        run_dir = await _resolve_run_dir(state.thread_id)
+        run_dir = await resolve_run_dir(state.thread_id)
         if run_dir is None:
             return {"status": "no_run"}
         manifest = _manifest(run_dir)
@@ -170,7 +175,7 @@ def make_record_review_decision(state: RunState):
 def make_generate_report(state: RunState):
     async def generate_report() -> dict:
         """Write the pipeline report, fingerprint the run, and publish the final artifacts."""
-        run_dir = await _resolve_run_dir(state.thread_id)
+        run_dir = await resolve_run_dir(state.thread_id)
         if run_dir is None:
             return {"status": "no_run"}
         manifest = _manifest(run_dir)
@@ -193,7 +198,7 @@ async def _report_and_publish(state: RunState, run_dir: Path, recorded: dict) ->
 def make_fail_run(state: RunState):
     async def fail_run(reason: str) -> dict:
         """Mark the pipeline run as failed and stop it."""
-        run_dir = await _resolve_run_dir(state.thread_id)
+        run_dir = await resolve_run_dir(state.thread_id)
         if run_dir is None:
             return {"status": "no_run"}
         try:
@@ -206,17 +211,35 @@ def make_fail_run(state: RunState):
 
 def make_audit(state: RunState):
     async def audit_tool_call(tool, args, tool_context, tool_response) -> None:
-        run_dir = await _resolve_run_dir(state.thread_id)
+        run_dir = await resolve_run_dir(state.thread_id)
         if run_dir is None:
             return
-        status = tool_response.get("status") if isinstance(tool_response, dict) else None
+        status = _response_status(tool_response)
         _append_jsonl(run_dir / "logs" / "tool-calls.jsonl", {
             "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "tool": tool.name, "args": args, "status": status})
     return audit_tool_call
 
 
-async def _resolve_run_dir(thread_id: str) -> Path | None:
+def _response_status(tool_response) -> str | None:
+    """ADK AgentTool responses are the wrapped agent's echoed JSON text, not a dict;
+    parse it so stage calls keep a status in the audit."""
+    if isinstance(tool_response, dict):
+        return tool_response.get("status")
+    if isinstance(tool_response, str):
+        return _json_status(tool_response)
+    return None
+
+
+def _json_status(text: str) -> str | None:
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        return None
+    return parsed.get("status") if isinstance(parsed, dict) else None
+
+
+async def resolve_run_dir(thread_id: str) -> Path | None:
     async with SessionLocal() as db:
         thread = await db.get(Thread, thread_id)
         if thread is None or thread.pipeline_run_id is None:
