@@ -72,6 +72,14 @@ def test_child_receives_prompt_and_inlined_source(tmp_path):
     assert "係員は申請を承認する。" in captured["packet"]
 
 
+def test_child_receives_the_output_schema(tmp_path):
+    run_dir = _fixture_run(tmp_path)
+    captured: dict = {}
+    asyncio.run(stage_runner.run_stage(run_dir, "extract_rules", _scripted_child(captured)))
+    assert '"statement"' in captured["packet"]
+    assert '"subject"' in captured["packet"]
+
+
 def test_reply_is_saved_as_evidence(tmp_path):
     run_dir = _fixture_run(tmp_path)
     asyncio.run(stage_runner.run_stage(run_dir, "extract_rules", _scripted_child({})))

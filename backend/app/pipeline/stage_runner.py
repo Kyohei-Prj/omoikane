@@ -27,7 +27,15 @@ def _read_prompt(root: Path, spec: StageDef) -> str:
 def _packet(root: Path, run_dir: Path, spec: StageDef) -> str:
     fields = INPUT_BUILDERS[spec.stage](run_dir)
     inline = "".join(f"\n\n{name}:\n{value}" for name, value in fields.items())
-    return _read_prompt(root, spec) + inline
+    return _read_prompt(root, spec) + _output_schema(root, spec) + inline
+
+
+def _output_schema(root: Path, spec: StageDef) -> str:
+    if spec.schema is None:
+        return ""
+    name = f"{spec.schema}.schema.json"
+    text = (root / "schemas" / name).read_text(encoding="utf-8")
+    return f"\n\nschemas/{name} (conform every item to this JSON Schema):\n{text}"
 
 
 INPUT_BUILDERS: dict[str, PromptReader] = {
