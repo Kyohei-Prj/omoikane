@@ -7,7 +7,7 @@ from app.pipeline.children import ChildRunner
 from app.pipeline.diagnosis import DiagnosisError, write_diagnosis
 from app.pipeline.scripts import OMOIKANE_ROOT, ScriptResult, run_script, transition, write_atomic
 from app.pipeline.stages import GATE_FAILURE_VERB, STAGE_TABLE, StageDef
-from app.pipeline.writers import renumber_findings, write_json, write_sparql
+from app.pipeline.writers import canonicalize_axioms, renumber_findings, write_json, write_sparql
 
 PromptReader = Callable[[Path], dict[str, str]]
 
@@ -88,6 +88,7 @@ def _persist(run_dir: Path, spec: StageDef, payload: dict) -> Path:
 
 
 def _write_assertions_and_ttl(run_dir: Path, payload: dict) -> Path:
+    payload["assertions"] = canonicalize_axioms(payload["assertions"])
     write_json(run_dir / "ontology" / "assertions.json", payload["assertions"])
     write_atomic(run_dir / "ontology" / "ontology.ttl", payload["ttl"])
     return run_dir / "ontology" / "assertions.json"

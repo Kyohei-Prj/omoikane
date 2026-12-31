@@ -5,6 +5,43 @@ from pathlib import Path
 from app.pipeline.scripts import write_atomic
 
 _FID = re.compile(r"FID-(\d+)")
+_CARDINALITY_SOURCES = {"ObjectMinCardinality": "min", "ObjectMaxCardinality": "max"}
+
+
+def canonicalize_axioms(axioms: list) -> list:
+    # Lossless serialisation variants the provenance gate cannot see through:
+    # a NamedClass{iri} filler wrapper, and a cardinality bound spelled min/max.
+    return [dict(axiom, expression=_canonical_node(axiom["expression"]))
+            if "expression" in axiom else axiom for axiom in axioms]
+
+
+def _canonical_node(node):
+    if isinstance(node, list):
+        return [_canonical_node(item) for item in node]
+    if isinstance(node, dict):
+        return _canonical_restriction({key: _canonical_value(key, value)
+                                       for key, value in node.items()})
+    return node
+
+
+def _canonical_value(key, value):
+    inner = _canonical_node(value)
+    return _unwrap_named_class(inner) if key == "filler" else inner
+
+
+def _unwrap_named_class(value):
+    if isinstance(value, dict) and value.get("type") == "NamedClass":
+        return value.get("iri", value)
+    return value
+
+
+def _canonical_restriction(node):
+    source = _CARDINALITY_SOURCES.get(node.get("type"))
+    if source is None or source not in node or "cardinality" in node:
+        return node
+    renamed = {key: value for key, value in node.items() if key != source}
+    renamed["cardinality"] = node[source]
+    return renamed
 
 
 def write_json(path: Path, payload) -> Path:

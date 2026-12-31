@@ -7,7 +7,7 @@ from pathlib import Path
 from app.pipeline import failures as failure_ledger
 from app.pipeline.children import ChildRunner
 from app.pipeline.scripts import OMOIKANE_ROOT, ScriptResult, run_script, transition, write_atomic
-from app.pipeline.writers import write_json, write_sparql
+from app.pipeline.writers import canonicalize_axioms, write_json, write_sparql
 
 _FAMILIES = ("rules", "cqs", "terminology", "ontology", "sparql")
 _FRONTMATTER = re.compile(r"\A---\n.*?\n---\n", re.S)
@@ -235,11 +235,18 @@ def _require_sparql_payload(payload: list) -> None:
 
 
 async def _apply_patch(run_dir: Path, work: Path, patch: dict, root: Path) -> None:
+    patch = _canonical_upserts(patch)
     patch_path = work / "patch.json"
     write_json(patch_path, patch)
     result = await run_script("apply_repair.py", str(run_dir), str(patch_path),
                               run_dir=run_dir, log_name="apply-repair.txt", root=root)
     _must_ok(result, "apply_repair")
+
+
+def _canonical_upserts(patch: dict) -> dict:
+    if isinstance(patch.get("upsert_axioms"), list):
+        patch["upsert_axioms"] = canonicalize_axioms(patch["upsert_axioms"])
+    return patch
 
 
 async def _apply_artifact(run_dir: Path, work: Path, plan: ApplyPlan,
