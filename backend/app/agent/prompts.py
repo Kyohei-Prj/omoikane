@@ -42,7 +42,11 @@ Step 2 - react to tool results.
 - The user's message may report a choice made on an escalation question for a
   run that is not in NEEDS_REVIEW: an abort or fail ruling means call fail_run
   with that reason; a retry ruling allows exactly one more attempt at the
-  failed step; otherwise summarize the ruling for the user and stop.
+  failed step; otherwise summarize the ruling for the user and stop. This
+  covers the options you offered on an escalation question only. A message
+  that begins "Review approved" is a review approval, not an escalation
+  choice: route it by the manifest state in step 1 and run that stage. Never
+  stop to summarize a review approval.
 - "state_mismatch": call pipeline_status() and re-route.
 - "error": report the detail to the user once; do not retry more than once.
 
