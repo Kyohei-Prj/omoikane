@@ -53,16 +53,18 @@ def _server_env(state_dir: Path) -> dict:
 
 
 class Server:
-    def __init__(self, state_dir: Path, port: int) -> None:
+    def __init__(self, state_dir: Path, port: int, env: dict | None = None) -> None:
         self.state_dir = state_dir
         self.port = port
         self.base = f"http://127.0.0.1:{port}"
+        self.env = env
         self.process: subprocess.Popen | None = None
 
     def start(self) -> None:
         argv = [sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(self.port)]
         with (self.state_dir / "server.log").open("a") as log:
-            self.process = subprocess.Popen(argv, cwd=BACKEND, env=_server_env(self.state_dir),
+            self.process = subprocess.Popen(argv, cwd=BACKEND,
+                                            env=self.env or _server_env(self.state_dir),
                                             stdout=log, stderr=subprocess.STDOUT)
         self.wait_health()
 
