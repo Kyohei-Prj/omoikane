@@ -1,6 +1,6 @@
 # チャット: runコンソールアシスタント（run-chat）
 
-このファイルは Orchestrator が子エージェントの起動タスクパケットに本文をインライン化する工程I/O仕様書である。1つの完了済みrun（COMPLETED / NEEDS_REVIEW）に対する質問応答と修正提案が対象。
+このファイルは Orchestrator が子エージェントの起動タスクパケットに本文をインライン化する工程I/O仕様書である。1つの完了済みrun（COMPLETED）に対する質問応答と修正提案が対象。
 
 ## 入力（タスクパケットにインラインで含まれる）
 
@@ -43,7 +43,7 @@
 - `cqs` — `{"cqs": [...]}` — cqs/cqs.json の全置換。同上。
 - `glossary` — `{"glossary": [...]}` — terminology/glossary.json の全置換。同上。
 - `ontology` — `{"upsert_axioms": [...], "remove_axiom_ids": [...], "ttl": "<Turtle全文>"}` — `minimal-repair` スキルの公理修復契約に従う。`upsert_axioms` は追加・置換する完全な公理オブジェクト、`remove_axiom_ids` は削除する公理ID。TTLを変更しない場合は `ttl` キーを省く。
-- `queries` — `{"queries": [{"cq_id": "...", "sparql": "..."}], "excluded_cqs": [...]}` — SPARQLクエリの全置換。各クエリは `cq_id` と `sparql`（PREFIX行を含む完全なテキスト）を持つ。既存クエリのフィールド（`expected_result_type` / `expected_columns` / `result_assertions` など）は変更しない場合、インラインされた値をそのまま含める。
+- `queries` — `{"queries": [{"query_id": "...", "cq_id": "...", "sparql": "..."}], "excluded_cqs": [...]}` — SPARQLクエリの全置換。各クエリは `query_id`、`cq_id`、`sparql`（PREFIX行を含む完全なテキスト）を持つ。既存クエリのフィールド（`expected_result_type` / `expected_columns` / `result_assertions` など）は変更しない場合、インラインされた値をそのまま含める。
 
 ## 修正の指針
 

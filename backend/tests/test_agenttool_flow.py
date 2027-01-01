@@ -32,7 +32,7 @@ AGENTTOOL_SURFACE = ["pipeline_status", "open_run", "stage_extract_rules", "stag
                      "stage_generate_sparql", "run_validation_cycle",
                      "diagnose_validation_failure", "run_repair", "request_approval",
                      "request_human_review", "record_review_decision", "generate_report",
-                     "fail_run"]
+                     "propose_revision", "fail_run"]
 
 
 def _run_id() -> str:

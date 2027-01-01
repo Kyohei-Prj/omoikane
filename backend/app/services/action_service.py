@@ -18,6 +18,7 @@ from app.db.models import (
     SurfaceStatus,
     new_id,
 )
+from app.pipeline.manipulation import ProposalError, apply_proposal
 from app.pipeline.review import ReviewError, apply_review_decisions
 from app.pipeline.scripts import write_atomic
 from app.protocols.a2ui.validator import (
@@ -76,7 +77,35 @@ async def submit_action(thread_id: str, body: ActionBody) -> ActionOutcome:
 async def _apply(surface, run, thread_id, body, db) -> _Resume:
     if surface.kind == SurfaceKind.REVIEW:
         return await _apply_review(thread_id, body, surface, run, db)
+    if surface.kind == SurfaceKind.MANIPULATION:
+        return await _apply_proposal(thread_id, body, surface, run, db)
     return await _apply_choice(thread_id, body, surface, run, db)
+
+
+async def _apply_proposal(thread_id: str, body: ActionBody, surface: A2uiSurface,
+                          run: AgentRun, db) -> _Resume:
+    selected = _validate_choice(surface, body)
+    if len(selected) != 1:
+        raise ActionInvalid("a proposal card takes exactly one decision")
+    await _claim(db, surface, resolve_labels(surface, selected))
+    summary = await _settle_proposal(surface, selected[0])
+    return _finish(thread_id, body, surface, run, db, summary,
+                   f"{summary} The run stays COMPLETED; tell the user the outcome and stop.",
+                   {"selected": selected})
+
+
+async def _settle_proposal(surface: A2uiSurface, decision: str) -> str:
+    try:
+        return await apply_proposal(_run_dir_of(surface), _proposal_id_of(surface), decision)
+    except ProposalError as exc:
+        raise ActionInvalid(str(exc)) from exc
+
+
+def _proposal_id_of(surface: A2uiSurface) -> str:
+    items = surface.items or []
+    if len(items) == 1 and isinstance(items[0], dict) and items[0].get("proposal_id"):
+        return str(items[0]["proposal_id"])
+    raise ActionInvalid("manipulation surface carries no proposal binding")
 
 
 async def _load_claimable(db, body: ActionBody, thread_id: str) -> tuple[A2uiSurface, AgentRun]:

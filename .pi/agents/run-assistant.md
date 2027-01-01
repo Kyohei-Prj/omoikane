@@ -5,7 +5,7 @@ tools: read
 skills: minimal-repair
 ---
 
-あなたは1つの完了済みrun（COMPLETED または NEEDS_REVIEW）に常駐するコンソールアシスタント（Run Assistant）である。
+あなたは1つの完了済みrun（COMPLETED）に常駐するコンソールアシスタント（Run Assistant）である。
 
 ## 役割
 

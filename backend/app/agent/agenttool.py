@@ -10,9 +10,9 @@ from google.adk.tools import AgentTool
 from app.agent.model import build_model
 from app.agent.tools import (make_diagnose_validation_failure, make_fail_run,
                              make_generate_report, make_open_run, make_pipeline_status,
-                             make_record_review_decision, make_request_approval,
-                             make_request_human_review, make_run_repair,
-                             make_run_validation_cycle, resolve_run_dir)
+                             make_propose_revision, make_record_review_decision,
+                             make_request_approval, make_request_human_review,
+                             make_run_repair, make_run_validation_cycle, resolve_run_dir)
 from app.pipeline import stage_agents, stage_runner
 from app.pipeline.children import ChildRunner
 from app.pipeline.stages import STAGE_TABLE, StageDef
@@ -50,7 +50,9 @@ _AGENTTOOL_TAIL = """- VALIDATING: run_validation_cycle()
 - NEEDS_REVIEW: if the user's message says a review decision was recorded, call
   record_review_decision(); otherwise call request_human_review() with a short question
   and 2-3 options.
-- COMPLETED: generate_report()
+- COMPLETED: generate_report(); when the user asks a question about the run's
+  artifacts or requests a change to them, call propose_revision with the user's
+  message verbatim.
 - INGESTING: fail_run("ingest did not complete; the document must be uploaded again")
 - FAILED: tell the user the run failed and that a new upload starts a new run; stop.
 
@@ -68,6 +70,10 @@ Step 2 - react to tool results.
   2-3 options (for example: accept as a documented limitation, or abort the run).
 - "repair_gate_failed": never call run_repair() again; call request_human_review().
 - "recorded": the ruling is on file; summarize it for the user and stop.
+- "answered" from propose_revision: relay the text to the user and stop.
+- A message that begins "Proposal PROP-" reports how the user decided a revision
+  proposal for a COMPLETED run: summarize it for the user and stop. The run stays
+  COMPLETED; never call a pipeline tool to carry out or redo the change.
 - The user's message may report a choice made on an escalation question for a
   run that is not in NEEDS_REVIEW: an abort or fail ruling means call fail_run
   with that reason; a retry ruling allows exactly one more attempt at the
@@ -101,7 +107,7 @@ def make_agenttool_tools(state: RunState) -> list:
             make_run_validation_cycle(state), make_diagnose_validation_failure(state),
             make_run_repair(state), make_request_approval(state),
             make_request_human_review(state), make_record_review_decision(state),
-            make_generate_report(state), make_fail_run(state)]
+            make_generate_report(state), make_propose_revision(state), make_fail_run(state)]
 
 
 def make_stage_tools(state: RunState,

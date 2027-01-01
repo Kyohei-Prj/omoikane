@@ -28,7 +28,7 @@ export interface ChoiceOption {
 export interface SurfaceState {
   id: string;
   status: SurfaceStatus;
-  kind: "choice" | "review";
+  kind: "choice" | "review" | "manipulation";
   messages: unknown[];
   question: string;
   options: ChoiceOption[];
@@ -51,7 +51,7 @@ export interface ThreadDetail {
     id: string;
     run_id: string;
     status: string;
-    kind: "choice" | "review";
+    kind: "choice" | "review" | "manipulation";
     items: ReviewItem[] | null;
     definition: unknown[];
     options: ChoiceOption[];

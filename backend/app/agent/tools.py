@@ -1,6 +1,6 @@
-"""The orchestrator's world: eleven runbook operations, each a thin closure over the
-pipeline layer. State changes happen only through transition.py subprocesses inside the
-pipeline modules; nothing here writes an artifact or a manifest directly."""
+"""The orchestrator's tool closures: thin wrappers over the pipeline layer. State
+changes happen only through transition.py subprocesses inside the pipeline modules;
+nothing here writes an artifact or a manifest directly."""
 
 import json
 import re
@@ -15,7 +15,8 @@ from app.agent.model import current_model_id
 from app.core.config import settings
 from app.db.database import SessionLocal
 from app.db.models import A2uiSurface, SurfaceKind, SurfaceStatus, Thread
-from app.pipeline import artifacts, repair, stage_agents, stage_runner, validation
+from app.pipeline import artifacts, manipulation, repair, stage_agents, stage_runner, validation
+from app.pipeline.children import ChildRunner
 from app.pipeline.review import ReviewError, build_review_items
 from app.pipeline.scripts import run_script, transition, write_atomic
 from app.pipeline.stages import STAGE_TABLE
@@ -193,6 +194,68 @@ async def _report_and_publish(state: RunState, run_dir: Path, recorded: dict) ->
     if error:
         return {"status": "error", "detail": error}
     return {"status": "completed", "state": "COMPLETED", "artifacts": published}
+
+
+_PROPOSAL_OPTIONS = [{"label": "適用する", "value": "apply"},
+                     {"label": "却下する", "value": "reject"}]
+
+
+def make_propose_revision(state: RunState,
+                          run_child: ChildRunner = stage_agents.run_stage_agent):
+    async def propose_revision(instruction: str) -> dict:
+        """Ask the run assistant about this conversation's completed run; a revision
+        proposal pauses the run on an apply/reject card. instruction is the user's
+        message verbatim."""
+        run_dir = await resolve_run_dir(state.thread_id)
+        if run_dir is None:
+            return {"status": "no_run"}
+        manifest = _manifest(run_dir)
+        if manifest["status"] != "COMPLETED":
+            return _mismatch(manifest, "COMPLETED")
+        existing = await _awaiting_surface_for(run_dir.name)
+        if existing is not None:
+            return {"status": AWAITING_STATUS, "surface_id": existing.id}
+        return await _propose_outcome(state, run_dir, instruction, run_child)
+    return propose_revision
+
+
+async def _propose_outcome(state: RunState, run_dir: Path, instruction: str,
+                           run_child: ChildRunner) -> dict:
+    try:
+        outcome = await manipulation.propose(run_dir, instruction, run_child)
+    except manipulation.ReplyContractError as exc:
+        return {"status": "contract_failed", "detail": str(exc)[:400]}
+    except Exception as exc:
+        return {"status": "error", "detail": str(exc)[:400]}
+    if outcome["status"] == "answered":
+        return {"status": "answered", "text": outcome["text"]}
+    return await _publish_proposal_surface(state, run_dir.name, outcome["proposal"])
+
+
+async def _publish_proposal_surface(state: RunState, pipeline_run_id: str,
+                                    proposal: manipulation.Proposal) -> dict:
+    question = f"修正提案 {proposal.proposal_id}（{proposal.target}）\n{proposal.summary}"
+    async with SessionLocal() as db:
+        existing = await _awaiting_surface(db, pipeline_run_id)
+        if existing is not None:
+            return {"status": AWAITING_STATUS, "surface_id": existing.id}
+        surface_id = f"surface_{uuid.uuid4().hex[:12]}"
+        question_id = f"q_{uuid.uuid4().hex[:12]}"
+        db.add(A2uiSurface(id=surface_id, run_id=state.run_id,
+                           kind=SurfaceKind.MANIPULATION, question_id=question_id,
+                           question=question, options=_PROPOSAL_OPTIONS,
+                           items=[{"proposal_id": proposal.proposal_id}],
+                           pipeline_run_id=pipeline_run_id,
+                           definition=compile_choice_surface(surface_id, question_id,
+                                                             question, _PROPOSAL_OPTIONS)))
+        await db.commit()
+    return {"status": AWAITING_STATUS, "surface_id": surface_id,
+            "proposal_id": proposal.proposal_id}
+
+
+async def _awaiting_surface_for(pipeline_run_id: str) -> A2uiSurface | None:
+    async with SessionLocal() as db:
+        return await _awaiting_surface(db, pipeline_run_id)
 
 
 def make_fail_run(state: RunState):

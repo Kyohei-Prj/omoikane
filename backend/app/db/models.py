@@ -34,6 +34,7 @@ class SurfaceStatus(StrEnum):
 class SurfaceKind(StrEnum):
     CHOICE = "choice"
     REVIEW = "review"
+    MANIPULATION = "manipulation"
 
 
 class Thread(Base):

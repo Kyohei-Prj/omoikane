@@ -3,14 +3,105 @@ build_run, real scripts, no LLM."""
 
 import asyncio
 import hashlib
+import itertools
 import json
 
 import pytest
 
+from app.core.config import settings
+from app.db.database import SessionLocal
+from app.db.models import (A2uiSurface, AgentRun, RunStatus, SurfaceKind, SurfaceStatus,
+                           Thread, new_id)
 from app.pipeline.manipulation import (Proposal, ProposalError, ReplyContractError,
                                        apply_proposal, load_proposal, propose)
+from app.protocols.a2ui.compiler import compile_choice_surface
 
 from run_fixture import (ASSERTIONS, QUERY_RQ, QUERIES, TTL, StubChild, build_run)
+
+_SEQ = itertools.count(901)
+
+
+def _run_id() -> str:
+    return f"RUN-20261231-{next(_SEQ):03d}"
+
+
+def _runs_dir():
+    return settings.runs_dir
+
+
+def _seed_state():
+    from app.protocols.agui.converter import RunState
+
+    async def seed():
+        async with SessionLocal() as db:
+            thread = Thread(title="test")
+            db.add(thread)
+            await db.flush()
+            run = AgentRun(thread_id=thread.id, status=RunStatus.RUNNING)
+            db.add(run)
+            await db.commit()
+            return RunState(run_id=run.id, thread_id=thread.id)
+    return asyncio.run(seed())
+
+
+async def _load_surface(surface_id: str):
+    async with SessionLocal() as db:
+        return await db.get(A2uiSurface, surface_id)
+
+
+def _seed_awaiting_surface(state, pipeline_run_id: str) -> str:
+    surface_id = "surface_awaiting01"
+    async def seed():
+        async with SessionLocal() as db:
+            db.add(A2uiSurface(id=surface_id, run_id=state.run_id, kind=SurfaceKind.CHOICE,
+                               question_id="q_old", question="old", options=[],
+                               pipeline_run_id=pipeline_run_id, definition=[]))
+            await db.commit()
+    asyncio.run(seed())
+    return surface_id
+
+
+def _seed_manipulation_surface(pipeline_run_id: str, proposal_id: str):
+    async def seed():
+        async with SessionLocal() as db:
+            thread = Thread(title="test")
+            db.add(thread)
+            await db.flush()
+            run = AgentRun(thread_id=thread.id, status=RunStatus.WAITING_INPUT)
+            db.add(run)
+            await db.flush()
+            surface = A2uiSurface(id=new_id(), run_id=run.id, kind=SurfaceKind.MANIPULATION,
+                                  question_id="q_prop", question="修正提案",
+                                  options=[{"label": "適用する", "value": "apply"},
+                                           {"label": "却下する", "value": "reject"}],
+                                  items=[{"proposal_id": proposal_id}],
+                                  pipeline_run_id=pipeline_run_id,
+                                  definition=compile_choice_surface(
+                                      "surface_x", "q_prop", "修正提案",
+                                      [{"label": "適用する", "value": "apply"},
+                                       {"label": "却下する", "value": "reject"}]),
+                                  status=SurfaceStatus.AWAITING_INPUT)
+            db.add(surface)
+            await db.commit()
+            return thread.id, surface.id
+    return asyncio.run(seed())
+
+
+def _capture_resume_text(monkeypatch) -> list:
+    from app.services import action_service
+
+    texts: list = []
+
+    def fake_execute(run_id, thread_id, text, message_id):
+        texts.append(text)
+
+        async def _done():
+            return None
+        return _done()
+
+    monkeypatch.setattr(action_service, "execute_run", fake_execute)
+    monkeypatch.setattr(action_service, "spawn_run", lambda coro: coro.close())
+    return texts
 
 ANSWER_REPLY = json.dumps({"kind": "answer", "text": "AX-0001 は class 宣言です。"},
                           ensure_ascii=False)
@@ -303,3 +394,115 @@ def test_proposal_dataclass_round_trips(tmp_path):
     proposal_id = _seed(run_dir, "rules", {"rules": RULE_VALID})
     proposal = Proposal.load(run_dir / "chat" / "proposals" / f"{proposal_id}.json")
     assert proposal.proposal_id == proposal_id and proposal.status == "pending"
+
+
+def test_prompt_routes_completed_questions_to_propose_revision():
+    from app.agent.agenttool import AGENTTOOL_PROMPT
+    assert "propose_revision" in AGENTTOOL_PROMPT
+    assert 'begins "Proposal PROP-"' in AGENTTOOL_PROMPT
+
+
+def test_tool_closure_pauses_on_a_proposal_card(tmp_path):
+    from app.agent.tools import make_open_run, make_propose_revision
+    from app.db.models import A2uiSurface, SurfaceKind
+    from app.protocols.agui.converter import AWAITING_STATUS, RunState
+
+    state = _seed_state()
+    run_dir = build_run(_runs_dir(), "COMPLETED", _run_id())
+    asyncio.run(make_open_run(state)(run_dir.name))
+    reply = json.dumps({"kind": "revise", "summary": "修正", "target": "rules",
+                        "payload": {"rules": RULE_VALID}}, ensure_ascii=False)
+    child = StubChild(reply)
+    result = asyncio.run(make_propose_revision(state, child)("BR-001 を直して"))
+    assert result["status"] == AWAITING_STATUS and result["proposal_id"] == "PROP-001"
+    surface = asyncio.run(_load_surface(result["surface_id"]))
+    assert surface.kind == SurfaceKind.MANIPULATION
+    assert surface.items == [{"proposal_id": "PROP-001"}]
+    assert [option["value"] for option in surface.options] == ["apply", "reject"]
+    assert "submit_choice" in json.dumps(surface.definition)
+    assert "修正提案 PROP-001" in surface.question
+
+
+def test_tool_closure_returns_the_existing_surface_without_calling_the_child(tmp_path):
+    from app.agent.tools import make_open_run, make_propose_revision
+
+    state = _seed_state()
+    run_dir = build_run(_runs_dir(), "COMPLETED", _run_id())
+    asyncio.run(make_open_run(state)(run_dir.name))
+    surface_id = _seed_awaiting_surface(state, run_dir.name)
+    child = StubChild(ANSWER_REPLY)
+    result = asyncio.run(make_propose_revision(state, child)("BR-001 を直して"))
+    assert result == {"status": "awaiting_user_input", "surface_id": surface_id}
+    assert child.calls == []
+
+
+def test_tool_closure_refuses_outside_completed(tmp_path):
+    from app.agent.tools import make_open_run, make_propose_revision
+
+    state = _seed_state()
+    run_dir = build_run(_runs_dir(), "VALIDATING", _run_id())
+    asyncio.run(make_open_run(state)(run_dir.name))
+    child = StubChild(ANSWER_REPLY)
+    result = asyncio.run(make_propose_revision(state, child)("BR-001 を直して"))
+    assert result["status"] == "state_mismatch" and result["actual"] == "VALIDATING"
+    assert child.calls == []
+
+
+def test_action_service_settles_the_card_code_only(monkeypatch):
+    from app.services import action_service
+    from app.services.action_service import ActionBody
+
+    run_id = _run_id()
+    run_dir = build_run(_runs_dir(), "COMPLETED", run_id)
+    proposal_id = _seed(run_dir, "rules", {"rules": RULE_VALID})
+    thread_id, surface_id = _seed_manipulation_surface(run_id, proposal_id)
+    texts = _capture_resume_text(monkeypatch)
+    body = ActionBody(action_id=new_id(), surface_id=surface_id,
+                      action={"name": "submit_choice",
+                              "context": {"questionId": "q_prop", "selected": ["apply"]}})
+    outcome = asyncio.run(action_service.submit_action(thread_id, body))
+    assert not outcome.duplicate and outcome.run_id
+    assert texts[0].startswith("Proposal PROP-001 applied (rules)")
+    assert texts[0].endswith("The run stays COMPLETED; tell the user the outcome and stop.")
+    assert load_proposal(run_dir, proposal_id).status == "applied"
+    assert _status(run_dir) == "COMPLETED"
+
+
+def test_action_service_reject_leaves_artifacts_untouched(monkeypatch):
+    from app.services import action_service
+    from app.services.action_service import ActionBody
+
+    run_id = _run_id()
+    run_dir = build_run(_runs_dir(), "COMPLETED", run_id)
+    proposal_id = _seed(run_dir, "rules", {"rules": RULE_VALID})
+    before = _hashes(run_dir)
+    thread_id, surface_id = _seed_manipulation_surface(run_id, proposal_id)
+    texts = _capture_resume_text(monkeypatch)
+    body = ActionBody(action_id=new_id(), surface_id=surface_id,
+                      action={"name": "submit_choice",
+                              "context": {"questionId": "q_prop", "selected": ["reject"]}})
+    asyncio.run(action_service.submit_action(thread_id, body))
+    assert texts[0] == ("Proposal PROP-001 rejected; no artifacts changed. "
+                        "The run stays COMPLETED; tell the user the outcome and stop.")
+    assert _hashes(run_dir) == before
+
+
+def test_action_service_duplicate_action_id_replays(monkeypatch):
+    from app.services import action_service
+    from app.services.action_service import ActionBody
+
+    run_id = _run_id()
+    run_dir = build_run(_runs_dir(), "COMPLETED", run_id)
+    proposal_id = _seed(run_dir, "rules", {"rules": RULE_VALID})
+    thread_id, surface_id = _seed_manipulation_surface(run_id, proposal_id)
+    _capture_resume_text(monkeypatch)
+    action_id = new_id()
+
+    def body():
+        return ActionBody(action_id=action_id, surface_id=surface_id,
+                          action={"name": "submit_choice",
+                                  "context": {"questionId": "q_prop", "selected": ["reject"]}})
+
+    first = asyncio.run(action_service.submit_action(thread_id, body()))
+    second = asyncio.run(action_service.submit_action(thread_id, body()))
+    assert second.duplicate and second.run_id == first.run_id
