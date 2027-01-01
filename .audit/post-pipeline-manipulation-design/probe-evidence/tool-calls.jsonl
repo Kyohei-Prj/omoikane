@@ -1,0 +1,2 @@
+{"ts": "2027-01-01T01:50:55+00:00", "tool": "pipeline_status", "args": {}, "status": "ok"}
+{"ts": "2027-01-01T01:51:01+00:00", "tool": "propose_revision", "args": {"instruction": "用語集の「申請者」の definition を「承認を申請するために申請を提出する者。」に改善してください"}, "status": "awaiting_user_input"}

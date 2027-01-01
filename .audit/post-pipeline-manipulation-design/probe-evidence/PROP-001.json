@@ -1,0 +1,17 @@
+{
+  "proposal_id": "PROP-001",
+  "status": "applied",
+  "created_at": "2027-01-01T01:51:01+00:00",
+  "instruction": "用語集の「申請者」の definition を「承認を申請するために申請を提出する者。」に改善してください",
+  "summary": "用語集の「申請者」のdefinitionを「承認を申請するために申請を提出する者。」に更新",
+  "target": "glossary",
+  "payload": {
+    "glossary": [
+      {
+        "term": "申請者",
+        "definition": "承認を申請するために申請を提出する者。"
+      }
+    ]
+  },
+  "result": "Proposal PROP-001 applied (glossary); gates passed; validation iteration 01 PASSED."
+}

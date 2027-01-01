@@ -1,0 +1,8 @@
+PASS: proposal record exists
+
+manipulation verdicts:
+  proposal status: applied
+  result: Proposal PROP-001 applied (glossary); gates passed; validation iteration 01 PASSED.
+  glossary artifact changed vs pre/: True
+  final manifest state: COMPLETED
+PASS: manifest still COMPLETED (COMPLETED)
