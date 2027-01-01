@@ -8,13 +8,8 @@ import json
 from app.pipeline import ungated
 from app.pipeline.diagnosis import write_diagnosis
 
-from run_fixture import (FIDELITY_FAIL, QUERY_RQ, StubChild, build_run, failure,
+from run_fixture import (CQ, FIDELITY_FAIL, QUERY_RQ, StubChild, build_run, failure,
                          failures_reply)
-
-CQ = {"cq_id": "CQ-001", "question": "申請者は申請を提出できるか", "related_rules": ["BR-001"],
-      "expected_answer_type": "boolean", "required_concepts": ["申請者"],
-      "expected_behavior": "申請が受理される", "knowledge_scope": "TBox",
-      "requires_instance_data": False, "requires_reasoning": False}
 
 
 def _status(run_dir) -> str:

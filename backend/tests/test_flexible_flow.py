@@ -17,15 +17,9 @@ from app.db.models import AgentRun, RunStatus, Thread
 from app.pipeline.stages import STAGE_TABLE
 from app.protocols.agui.converter import RunState
 
-from run_fixture import StubChild, build_run
+from run_fixture import CQ, StubChild, build_run
 
 _SEQ = itertools.count(201)
-
-# The cq schema gate runs for real, so the stub reply must conform to schemas/cq.schema.json.
-CQ = {"cq_id": "CQ-001", "question": "申請者は申請を提出できるか", "related_rules": ["BR-001"],
-      "expected_answer_type": "boolean", "required_concepts": ["申請者"],
-      "expected_behavior": "申請が受理される", "knowledge_scope": "TBox",
-      "requires_instance_data": False, "requires_reasoning": False}
 
 FLEXIBLE_SURFACE = ["pipeline_status", "open_run", "stage_extract_rules", "stage_generate_cq",
                     "stage_define_terms", "stage_design_ontology", "stage_audit_fidelity",

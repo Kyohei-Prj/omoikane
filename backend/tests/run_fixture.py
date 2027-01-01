@@ -37,6 +37,10 @@ QUERIES = [{"query_id": "SQ-001", "cq_id": "CQ-001", "file": "sparql/SQ-001.rq",
 QUERY_RQ = ("PREFIX ex: <https://example.org/onto#>\n"
             "PREFIX owl: <http://www.w3.org/2002/07/owl#>\n"
             "ASK WHERE { ex:Applicant a owl:Class }\n")
+CQ = {"cq_id": "CQ-001", "question": "申請者は申請を提出できるか", "related_rules": ["BR-001"],
+      "expected_answer_type": "boolean", "required_concepts": ["申請者"],
+      "expected_behavior": "申請が受理される", "knowledge_scope": "TBox",
+      "requires_instance_data": False, "requires_reasoning": False}
 FIDELITY_FAIL = {"passed": False, "findings": [
     {"finding_id": "FID-001", "kind": "missing_exception",
      "detail": "例外条件が公理で表現されていない。",
