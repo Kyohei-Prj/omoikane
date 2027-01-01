@@ -1,15 +1,16 @@
-"""The post-COMPLETED manipulation path: propose half. StubChild + build_run, real
-extract_reply.py, no LLM."""
+"""The post-COMPLETED manipulation path: propose and apply halves. StubChild +
+build_run, real scripts, no LLM."""
 
 import asyncio
+import hashlib
 import json
 
 import pytest
 
-from app.pipeline.manipulation import (ProposalError, ReplyContractError, load_proposal,
-                                       propose)
+from app.pipeline.manipulation import (Proposal, ProposalError, ReplyContractError,
+                                       apply_proposal, load_proposal, propose)
 
-from run_fixture import StubChild, build_run
+from run_fixture import (ASSERTIONS, QUERY_RQ, QUERIES, TTL, StubChild, build_run)
 
 ANSWER_REPLY = json.dumps({"kind": "answer", "text": "AX-0001 は class 宣言です。"},
                           ensure_ascii=False)
@@ -121,3 +122,184 @@ def test_load_missing_proposal_raises_proposal_error(tmp_path):
     run_dir = build_run(tmp_path, "COMPLETED")
     with pytest.raises(ProposalError):
         load_proposal(run_dir, "PROP-404")
+
+def _status(run_dir) -> str:
+    return json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))["status"]
+
+
+def _hashes(run_dir) -> dict:
+    files = ["rules/rules.json", "cqs/cqs.json", "terminology/glossary.json",
+             "ontology/assertions.json", "ontology/ontology.ttl", "sparql/queries.json",
+             "sparql/SQ-001.rq"]
+    return {rel: hashlib.sha256((run_dir / rel).read_bytes()).hexdigest() for rel in files}
+
+
+def _seed(run_dir, target: str, payload: dict) -> str:
+    reply = json.dumps({"kind": "revise", "summary": "修正", "target": target,
+                        "payload": payload}, ensure_ascii=False)
+    outcome = asyncio.run(propose(run_dir, "直して", StubChild(reply)))
+    return outcome["proposal"].proposal_id
+
+
+def _apply(run_dir, proposal_id: str, decision: str = "apply") -> str:
+    return asyncio.run(apply_proposal(run_dir, proposal_id, decision))
+
+
+RULE_VALID = [{"rule_id": "BR-001", "statement": "申請者は申請を提出できる。",
+               "subject": "申請者", "action": "申請を提出する", "conditions": [],
+               "exceptions": [], "evidence_ids": ["EV-001"], "confidence": 1.0,
+               "classification": "CONFIRMED", "ambiguities": []}]
+
+AXIOM_2 = {"axiom_id": "AX-0002", "axiom_type": "Declaration", "subject": "ex:Application",
+           "predicate": "rdf:type", "object": "owl:Class", "derived_from": ["BR-001"],
+           "evidence": [{"evidence_id": "EV-001", "kind": "BUSINESS_EVIDENCE",
+                         "citation": "申請者は申請を提出できる。"}],
+           "generation": {"agent": "ontology-engineer", "run_id": "RUN-20261230-001"}}
+
+TTL_WITH_2 = TTL + """
+ex:Application a owl:Class .
+
+ex:AX0002 a owl:Axiom ;
+    owl:annotatedSource ex:Application ;
+    owl:annotatedProperty rdf:type ;
+    owl:annotatedTarget owl:Class ;
+    ex:axiomId "AX-0002" ;
+    ex:derivedFromRule ex:BR001 .
+"""
+
+QUERY_ADJUSTED = {**QUERIES[0], "sparql": "# adjusted\n" + QUERY_RQ}
+
+
+def test_apply_rules_replaces_the_artifact_through_the_gates(tmp_path):
+    run_dir = build_run(tmp_path, "COMPLETED")
+    proposal_id = _seed(run_dir, "rules", {"rules": RULE_VALID})
+    summary = _apply(run_dir, proposal_id)
+    assert summary.startswith("Proposal PROP-001 applied (rules)")
+    assert summary.endswith("PASSED.")
+    assert json.loads((run_dir / "rules" / "rules.json").read_text()) == RULE_VALID
+    proposal = load_proposal(run_dir, proposal_id)
+    assert proposal.status == "applied" and proposal.result == summary
+    work = run_dir / "chat" / "proposals" / proposal_id
+    assert (work / "pre" / "rules" / "rules.json").is_file()
+    assert (work / "post" / "rules" / "rules.json").is_file()
+    assert (run_dir / "validation" / "iteration-01" / "validation.json").is_file()
+    assert _status(run_dir) == "COMPLETED"
+
+
+def test_apply_rules_id_swap_is_refused_before_write(tmp_path):
+    run_dir = build_run(tmp_path, "COMPLETED")
+    before = _hashes(run_dir)
+    proposal_id = _seed(run_dir, "rules", {"rules": [{**RULE_VALID[0], "rule_id": "BR-999"}]})
+    summary = _apply(run_dir, proposal_id)
+    assert "BR-001" in summary and "id set changed" in summary
+    assert _hashes(run_dir) == before
+    assert load_proposal(run_dir, proposal_id).status == "failed"
+
+
+def test_apply_schema_gate_failure_restores_byte_identical(tmp_path):
+    run_dir = build_run(tmp_path, "COMPLETED")
+    before = _hashes(run_dir)
+    proposal_id = _seed(run_dir, "rules", {"rules": [{"statement": "x"}]})
+    summary = _apply(run_dir, proposal_id)
+    assert summary.startswith("Proposal PROP-001 failed:")
+    assert "validate_artifact" in summary and "restored" in summary
+    assert _hashes(run_dir) == before
+    assert load_proposal(run_dir, proposal_id).status == "failed"
+    assert not (run_dir / "chat" / "proposals" / proposal_id / "post").exists()
+
+
+def test_apply_ontology_merges_the_patch_with_matching_ttl(tmp_path):
+    run_dir = build_run(tmp_path, "COMPLETED")
+    proposal_id = _seed(run_dir, "ontology",
+                        {"upsert_axioms": [AXIOM_2], "ttl": TTL_WITH_2})
+    summary = _apply(run_dir, proposal_id)
+    assert summary.startswith("Proposal PROP-001 applied (ontology)")
+    assertions = json.loads((run_dir / "ontology" / "assertions.json").read_text())
+    assert assertions == [*ASSERTIONS, AXIOM_2]
+    assert "AX-0002" in (run_dir / "ontology" / "ontology.ttl").read_text()
+    assert _status(run_dir) == "COMPLETED"
+
+
+def test_apply_queries_materializes_and_gates(tmp_path):
+    run_dir = build_run(tmp_path, "COMPLETED")
+    proposal_id = _seed(run_dir, "queries",
+                        {"queries": [QUERY_ADJUSTED], "excluded_cqs": []})
+    summary = _apply(run_dir, proposal_id)
+    assert summary.startswith("Proposal PROP-001 applied (queries)")
+    assert (run_dir / "sparql" / "SQ-001.rq").read_text().startswith("# adjusted\n")
+    queries = json.loads((run_dir / "sparql" / "queries.json").read_text())
+    assert queries[0]["file"] == "sparql/SQ-001.rq" and "sparql" not in queries[0]
+    assert (run_dir / "logs" / "excluded-cqs.txt").is_file()
+
+
+def test_apply_queries_drop_is_refused_before_write(tmp_path):
+    run_dir = build_run(tmp_path, "COMPLETED")
+    before = _hashes(run_dir)
+    swapped = {**QUERY_ADJUSTED, "query_id": "SQ-009"}
+    proposal_id = _seed(run_dir, "queries", {"queries": [swapped]})
+    summary = _apply(run_dir, proposal_id)
+    assert "SQ-001" in summary and "id set changed" in summary
+    assert _hashes(run_dir) == before
+    assert load_proposal(run_dir, proposal_id).status == "failed"
+
+
+def test_apply_queries_same_cq_duplicate_is_refused(tmp_path):
+    run_dir = build_run(tmp_path, "COMPLETED")
+    before = _hashes(run_dir)
+    extra = {**QUERY_ADJUSTED, "query_id": "SQ-002"}
+    proposal_id = _seed(run_dir, "queries", {"queries": [QUERY_ADJUSTED, extra]})
+    summary = _apply(run_dir, proposal_id)
+    assert "id set changed" in summary and _hashes(run_dir) == before
+
+
+def test_apply_validation_iteration_failure_restores(tmp_path):
+    run_dir = build_run(tmp_path, "COMPLETED")
+    before = _hashes(run_dir)
+    broken = {**QUERY_ADJUSTED,
+              "sparql": "PREFIX ex: <https://example.org/onto#>\n"
+                        "ASK WHERE { ex:Applicant a owl:Nothing }\n"}
+    proposal_id = _seed(run_dir, "queries", {"queries": [broken]})
+    summary = _apply(run_dir, proposal_id)
+    assert "validation iteration" in summary and "FAILED" in summary
+    assert _hashes(run_dir) == before
+    assert load_proposal(run_dir, proposal_id).status == "failed"
+
+
+def test_reject_settles_without_touching_artifacts(tmp_path):
+    run_dir = build_run(tmp_path, "COMPLETED")
+    before = _hashes(run_dir)
+    proposal_id = _seed(run_dir, "rules", {"rules": RULE_VALID})
+    summary = _apply(run_dir, proposal_id, decision="reject")
+    assert summary == "Proposal PROP-001 rejected; no artifacts changed."
+    assert _hashes(run_dir) == before
+    assert load_proposal(run_dir, proposal_id).status == "rejected"
+
+
+def test_settled_proposal_replays_its_result(tmp_path):
+    run_dir = build_run(tmp_path, "COMPLETED")
+    proposal_id = _seed(run_dir, "rules", {"rules": RULE_VALID})
+    first = _apply(run_dir, proposal_id)
+    after = _hashes(run_dir)
+    assert _apply(run_dir, proposal_id) == first
+    assert _hashes(run_dir) == after
+    assert load_proposal(run_dir, proposal_id).status == "applied"
+
+
+def test_apply_refuses_unknown_decision(tmp_path):
+    run_dir = build_run(tmp_path, "COMPLETED")
+    proposal_id = _seed(run_dir, "rules", {"rules": RULE_VALID})
+    with pytest.raises(ProposalError):
+        _apply(run_dir, proposal_id, decision="maybe")
+
+
+def test_apply_refuses_missing_proposal(tmp_path):
+    run_dir = build_run(tmp_path, "COMPLETED")
+    with pytest.raises(ProposalError):
+        _apply(run_dir, "PROP-404")
+
+
+def test_proposal_dataclass_round_trips(tmp_path):
+    run_dir = build_run(tmp_path, "COMPLETED")
+    proposal_id = _seed(run_dir, "rules", {"rules": RULE_VALID})
+    proposal = Proposal.load(run_dir / "chat" / "proposals" / f"{proposal_id}.json")
+    assert proposal.proposal_id == proposal_id and proposal.status == "pending"
