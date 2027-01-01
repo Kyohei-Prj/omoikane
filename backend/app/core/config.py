@@ -19,7 +19,7 @@ class Settings(BaseSettings):
     app_name: str = "chat_app"
     user_id: str = "local_user"
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
-    orchestrator_flow: Literal["runbook", "agenttool"] = "runbook"
+    orchestrator_flow: Literal["runbook", "agenttool", "flexible"] = "runbook"
 
 
 settings = Settings()
