@@ -44,6 +44,12 @@ def test_records_any_status_without_machine_gating(tmp_path):
     assert load_manifest(run_dir / "manifest.json")["status"] == "COMPLETED"
 
 
+def test_freeze_records_ontology_freeze(tmp_path):
+    run_dir = _run(tmp_path)
+    record(run_dir, "GENERATING_SPARQL", "generate_sparql", freeze=True)
+    assert "frozen_at" in load_manifest(run_dir / "manifest.json")["ontology_freeze"]
+
+
 def test_cli_emits_updated_manifest(tmp_path):
     run_dir = _run(tmp_path)
     proc = subprocess.run([sys.executable, "scripts/state/record_state.py",
@@ -51,3 +57,12 @@ def test_cli_emits_updated_manifest(tmp_path):
                           capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
     assert json.loads(proc.stdout)["status"] == "VALIDATING"
+
+
+def test_cli_freeze_flag(tmp_path):
+    run_dir = _run(tmp_path)
+    proc = subprocess.run([sys.executable, "scripts/state/record_state.py",
+                           str(run_dir), "GENERATING_SPARQL", "generate_sparql", "--freeze"],
+                          capture_output=True, text=True)
+    assert proc.returncode == 0, proc.stderr
+    assert "ontology_freeze" in json.loads(proc.stdout)

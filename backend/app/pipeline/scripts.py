@@ -52,6 +52,17 @@ async def transition(run_dir: Path, verb: str, *args: str,
     return json.loads(result.stdout)["status"]
 
 
+async def record_state(run_dir: Path, status: str, stage: str, *, freeze: bool = False,
+                       root: Path = OMOIKANE_ROOT) -> str:
+    args = [str(run_dir), status, stage] + (["--freeze"] if freeze else [])
+    result = await run_script("state/record_state.py", *args, run_dir=run_dir,
+                              log_name=f"record-{status}.txt", root=root)
+    if not result.ok:
+        detail = (result.stderr or result.stdout).strip()
+        raise RuntimeError(f"record_state {status} failed: {detail}")
+    return json.loads(result.stdout)["status"]
+
+
 async def _exec(cmd: list[str], cwd: Path) -> ScriptResult:
     proc = await asyncio.create_subprocess_exec(*cmd, cwd=cwd,
                                                 stdout=asyncio.subprocess.PIPE,
