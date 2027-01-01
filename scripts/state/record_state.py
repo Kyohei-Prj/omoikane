@@ -24,12 +24,16 @@ def _freeze_mark() -> dict:
 
 
 def record(run_dir: Path, status: str, stage: str, *, freeze: bool = False) -> dict:
-    manifest = load_manifest(run_dir / "manifest.json")
+    manifest = _mark(load_manifest(run_dir / "manifest.json"), status, stage, freeze)
     _backup(run_dir, status)
+    save_manifest(run_dir / "manifest.json", manifest)
+    return manifest
+
+
+def _mark(manifest: dict, status: str, stage: str, freeze: bool) -> dict:
     manifest["status"], manifest["current_stage"] = status, stage
     if freeze:
         manifest["ontology_freeze"] = _freeze_mark()
-    save_manifest(run_dir / "manifest.json", manifest)
     return manifest
 
 
