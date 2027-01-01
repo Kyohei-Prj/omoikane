@@ -126,14 +126,14 @@ async def _route_blocked(run_dir: Path, blocked: list[dict], root: Path) -> dict
 async def _repair_one(run_dir: Path, ledger_dir: Path, failure: dict,
                       run_child: ChildRunner, root: Path) -> dict:
     work = ledger_dir / "repair" / failure["failure_id"]
-    _snapshot(run_dir, work / "pre")
+    snapshot_families(run_dir, work / "pre")
     status, detail = await _attempt(run_dir, work, failure, None, False, run_child, root)
     if status == "repaired":
         return {"status": "repaired", "state": "REPAIRING",
                 "detail": f"{failure['failure_id']} repaired; diff gate OK"}
     if status == "contract":
         return _outcome("contract_failed", detail)
-    _restore(run_dir, work / "pre")
+    restore_families(run_dir, work / "pre")
     return await _bounce_back(run_dir, work, failure, detail, run_child, root)
 
 
@@ -143,7 +143,7 @@ async def _bounce_back(run_dir: Path, work: Path, failure: dict, rejected: str,
     if status == "repaired":
         return {"status": "repaired", "state": "REPAIRING",
                 "detail": f"{failure['failure_id']} repaired after one bounce-back"}
-    _restore(run_dir, work / "pre")
+    restore_families(run_dir, work / "pre")
     name = "repair_gate_failed" if status == "gate" else "contract_failed"
     return _outcome(name, detail)
 
@@ -265,7 +265,7 @@ async def _gate(run_dir: Path, work: Path, failure: dict, plan: ApplyPlan,
                 root: Path) -> None:
     if plan.patch:
         await _structure_gates(run_dir, root)
-    _snapshot(run_dir, work / "post")
+    snapshot_families(run_dir, work / "post")
     await _diff_gate(run_dir, work, failure, root)
 
 
@@ -293,7 +293,7 @@ def _must_ok(result: ScriptResult, what: str) -> None:
         raise _GateError(f"{what} gate failed: {(result.stderr or result.stdout).strip()[:300]}")
 
 
-def _snapshot(run_dir: Path, dest: Path) -> None:
+def snapshot_families(run_dir: Path, dest: Path) -> None:
     if dest.exists():
         shutil.rmtree(dest)
     for family in _FAMILIES:
@@ -302,7 +302,7 @@ def _snapshot(run_dir: Path, dest: Path) -> None:
             shutil.copytree(source, dest / family)
 
 
-def _restore(run_dir: Path, snapshot: Path) -> None:
+def restore_families(run_dir: Path, snapshot: Path) -> None:
     for family in _FAMILIES:
         _restore_family(run_dir / family, snapshot / family)
 

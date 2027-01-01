@@ -67,9 +67,20 @@ async def run_validation_cycle(run_dir: Path, *, root: Path = OMOIKANE_ROOT) -> 
     mismatch = _state_mismatch(run_dir, "VALIDATING")
     if mismatch:
         return mismatch
+    iteration, passed = await run_validation_iteration(run_dir, root=root)
+    return await _cycle_outcome(run_dir, iteration, passed, root)
+
+
+async def run_validation_iteration(run_dir: Path, *,
+                                   root: Path = OMOIKANE_ROOT) -> tuple[int, bool]:
+    """No state guard and no transition: the caller owns the state."""
     iteration = next_iteration(run_dir)
     results = await _run_checkers(run_dir, iteration, root)
-    return await _cycle_outcome(run_dir, iteration, results, root)
+    all_ok = all(result.ok for result in results)
+    collected = await run_script("reporting/collect_validation.py", str(run_dir), str(iteration),
+                                 *("--final",) if all_ok else (), run_dir=run_dir,
+                                 log_name="collect-validation.txt", root=root)
+    return iteration, all_ok and collected.ok
 
 
 async def _run_checkers(run_dir: Path, iteration: int, root: Path) -> list[ScriptResult]:
@@ -84,14 +95,9 @@ async def _run_checker(checker: _Checker, run_dir: Path, iteration: int, root: P
                             log_name=f"checker-{checker.name}.txt", root=root)
 
 
-async def _cycle_outcome(run_dir: Path, iteration: int,
-                         results: list[ScriptResult], root: Path) -> dict:
-    all_ok = all(result.ok for result in results)
-    final_flag = ("--final",) if all_ok else ()
-    collected = await run_script("reporting/collect_validation.py", str(run_dir), str(iteration),
-                                 *final_flag, run_dir=run_dir,
-                                 log_name="collect-validation.txt", root=root)
-    if all_ok and collected.ok:
+async def _cycle_outcome(run_dir: Path, iteration: int, passed: bool,
+                         root: Path) -> dict:
+    if passed:
         state = await transition(run_dir, "stage_complete", root=root)
         return {"status": "completed", "state": state, "iteration": iteration,
                 "detail": f"iteration {iteration:02d}: all validators PASSED"}
