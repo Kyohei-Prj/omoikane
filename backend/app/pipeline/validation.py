@@ -179,7 +179,14 @@ def _diagnose_packet(run_dir: Path, iteration: int, root: Path) -> str:
     fields = {"run_id": run_dir.name,
               "validation_report": json.dumps(report.get("results", []), ensure_ascii=False)}
     fields.update(_artifact_fields(run_dir))
-    return prompt + "".join(f"\n\n{name}:\n{value}" for name, value in fields.items())
+    inline = "".join(f"\n\n{name}:\n{value}" for name, value in fields.items())
+    return prompt + _failure_schema(root) + inline
+
+
+def _failure_schema(root: Path) -> str:
+    text = (root / "schemas" / "failure.schema.json").read_text(encoding="utf-8")
+    return ("\n\nschemas/failure.schema.json (conform every failure item to this "
+            "JSON Schema):\n" + text)
 
 
 def _artifact_fields(run_dir: Path) -> dict:
